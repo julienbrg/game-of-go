@@ -687,9 +687,7 @@ contract Go {
         _removeMasked(b, deadMask);
         board = b;
 
-        blackScoreX2 = proposedBlackScoreX2;
-        whiteScoreX2 = proposedWhiteScoreX2;
-        _endGame(blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins, EndReason.Score);
+        _endScored(proposedBlackScoreX2, proposedWhiteScoreX2);
     }
 
     /// @dev Ends the game scored exactly as the board stands (post-dispute path).
@@ -697,9 +695,19 @@ contract Go {
         uint256[3] memory b = board;
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
 
-        blackScoreX2 = int256(blackArea * 2);
-        whiteScoreX2 = int256(whiteArea * 2 + komiX2);
-        _endGame(blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins, EndReason.Score);
+        _endScored(int256(blackArea * 2), int256(whiteArea * 2 + komiX2));
+    }
+
+    /// @dev Records the final scores and ends the game: the higher one wins,
+    ///      and equal scores, possible with a whole-number komi, are a draw.
+    function _endScored(int256 blackX2, int256 whiteX2) private {
+        blackScoreX2 = blackX2;
+        whiteScoreX2 = whiteX2;
+
+        Result outcome = Result.Draw;
+        if (blackX2 > whiteX2) outcome = Result.BlackWins;
+        else if (whiteX2 > blackX2) outcome = Result.WhiteWins;
+        _endGame(outcome, EndReason.Score);
     }
 
     /// @dev Records the outcome. Final scores must already be set.

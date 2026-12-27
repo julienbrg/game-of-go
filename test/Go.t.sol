@@ -846,6 +846,63 @@ contract GoTest is Test {
         _expectAcceptReverts(go, white, Go.Offer.Draw, Go.GameNotActive.selector);
     }
 
+    // ---- Test 17: komi ----
+    function test_KomiIsReadableAndCountsForWhite() public {
+        uint256[4] memory komis = [uint256(0), 13, 15, 100];
+        for (uint256 i; i < komis.length; i++) {
+            Go go = _deployWith(MOVE_TIME_LIMIT, komis[i]);
+            assertEq(go.komiX2(), komis[i], "komi given at deployment");
+            (int256 blackX2, int256 whiteX2) = go.currentScore();
+            assertEq(blackX2, 0, "no komi for Black");
+            assertEq(whiteX2, int256(komis[i]), "komi in the live score");
+        }
+    }
+
+    function test_KomiOutOfRange() public {
+        vm.expectRevert("komi out of range");
+        _deployWith(MOVE_TIME_LIMIT, 101);
+
+        vm.expectRevert("komi out of range");
+        _deployWith(MOVE_TIME_LIMIT, type(uint256).max);
+    }
+
+    // The shared endgame position is worth 10 points to Black and 9 to White.
+    function test_KomiDecidesACloseGame() public {
+        _assertOutcomeWithKomi(0, Go.Result.BlackWins);
+        _assertOutcomeWithKomi(1, Go.Result.BlackWins);
+        _assertOutcomeWithKomi(2, Go.Result.Draw);
+        _assertOutcomeWithKomi(3, Go.Result.WhiteWins);
+    }
+
+    function _assertOutcomeWithKomi(uint256 komiX2, Go.Result result) internal {
+        Go go = _deployWith(MOVE_TIME_LIMIT, komiX2);
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        assertEq(go.proposedBlackScoreX2(), 20, "proposed black score");
+        assertEq(go.proposedWhiteScoreX2(), int256(18 + komiX2), "proposed white score");
+
+        vm.warp(go.scoringDeadline() + 1);
+        _expectGameEnded(go, result, Go.EndReason.Score, 20, int256(18 + komiX2));
+        go.finalizeScore();
+        _assertEnded(go, result, Go.EndReason.Score);
+    }
+
+    function test_TieAfterDisputeIsADraw() public {
+        Go go = _deployWith(MOVE_TIME_LIMIT, 0);
+        _play(go, black, 3, 3);
+        _play(go, white, 15, 15);
+        _pass(go, black);
+        _pass(go, white);
+        vm.prank(black);
+        go.disputeScore();
+
+        _pass(go, black);
+        _expectGameEnded(go, Go.Result.Draw, Go.EndReason.Score, 2, 2);
+        _pass(go, white);
+        _assertEnded(go, Go.Result.Draw, Go.EndReason.Score);
+    }
+
     // ---- Gas sanity ----
     function test_GasSanity() public {
         uint256 gasBefore = gasleft();
