@@ -426,10 +426,10 @@ contract Go {
         uint8 opp = me == BLACK ? WHITE : BLACK;
         _set(b, pos, me);
 
-        (uint256[4] memory nb, uint256 nCount) = _neighbors(pos);
-        for (uint256 i; i < nCount; i++) {
-            if (_get(b, nb[i]) == opp && !_hasLiberty(b, nb[i])) {
-                captured += _removeGroup(b, nb[i]);
+        for (uint256 nb = _neighbors(pos); nb != 0; nb >>= 16) {
+            uint256 n = (nb & 0xffff) - 1;
+            if (_get(b, n) == opp && !_hasLiberty(b, n)) {
+                captured += _removeGroup(b, n);
             }
         }
 
@@ -459,9 +459,8 @@ contract Go {
 
         while (top > 0) {
             uint256 cur = stack[--top];
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 n = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 n = (nb & 0xffff) - 1;
                 uint8 s = _get(b, n);
                 if (s == EMPTY) {
                     return true;
@@ -489,9 +488,8 @@ contract Go {
 
         while (top > 0) {
             uint256 cur = stack[--top];
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 n = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 n = (nb & 0xffff) - 1;
                 if (_get(b, n) == color) {
                     _set(b, n, EMPTY);
                     removed++;
@@ -599,9 +597,8 @@ contract Go {
         while (top > 0) {
             uint256 cur = stack[--top];
             regionSize++;
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 n = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 n = (nb & 0xffff) - 1;
                 uint8 ns = _get(b, n);
                 if (ns == EMPTY) {
                     if (!visited[n]) {
@@ -714,9 +711,8 @@ contract Go {
         while (top > 0) {
             uint256 cur = stack[--top];
             sum += infl[cur];
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 q = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 q = (nb & 0xffff) - 1;
                 if (!visited[q] && _get(work, q) == color) {
                     visited[q] = true;
                     stack[top++] = q;
@@ -743,9 +739,8 @@ contract Go {
         while (top > 0) {
             uint256 cur = stack[--top];
             n++;
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 q = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 q = (nb & 0xffff) - 1;
                 uint256 bit = uint256(1) << (q & 255);
                 if (target[q >> 8] & bit == 0 && _get(b, q) == color) {
                     target[q >> 8] |= bit;
@@ -865,13 +860,17 @@ contract Go {
         if (msg.sender != turn) revert NotYourTurn();
     }
 
-    /// @dev Up to four orthogonal neighbors of `pos`.
-    function _neighbors(uint256 pos) private pure returns (uint256[4] memory n, uint256 count) {
-        uint256 x = pos % WIDTH;
-        if (x > 0) n[count++] = pos - 1;
-        if (x + 1 < WIDTH) n[count++] = pos + 1;
-        if (pos >= WIDTH) n[count++] = pos - WIDTH;
-        if (pos + WIDTH < BOARD_SIZE) n[count++] = pos + WIDTH;
+    /// @dev Up to four orthogonal neighbors of `pos`, packed in 16-bit lanes
+    ///      to avoid allocating memory. Each lane holds a position plus one,
+    ///      so a zero word means there are no neighbors left to read.
+    function _neighbors(uint256 pos) private pure returns (uint256 packed) {
+        unchecked {
+            uint256 x = pos % WIDTH;
+            if (x > 0) packed = pos;
+            if (x + 1 < WIDTH) packed = (packed << 16) | (pos + 2);
+            if (pos >= WIDTH) packed = (packed << 16) | (pos + 1 - WIDTH);
+            if (pos + WIDTH < BOARD_SIZE) packed = (packed << 16) | (pos + 1 + WIDTH);
+        }
     }
 
     /// @dev Reads the 2-bit state of intersection `pos` from a packed board.
