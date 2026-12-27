@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity ^0.8.39;
 
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Test} from "forge-std/Test.sol";
 import {Go} from "../../src/Go.sol";
 
@@ -16,6 +17,8 @@ abstract contract GoTestBase is Test {
     uint256 constant MOVE_TIME_LIMIT = 3 days;
     uint256 constant KOMI_X2 = 15;
 
+    /// @dev Just above the most expensive move found, of 2.3M gas
+    uint256 constant PLAY_GAS_CEILING = 2_500_000;
     /// @dev Just above the most expensive scoring pass found, of 5.0M gas
     uint256 constant SCORING_GAS_CEILING = 5_500_000;
 
@@ -25,9 +28,17 @@ abstract contract GoTestBase is Test {
 
     address black = makeAddr("black");
     address white = makeAddr("white");
+    Go implementation = new Go();
 
-    function _newGame() internal returns (Go) {
-        return new Go(black, white, Go.Options({moveTimeLimit: MOVE_TIME_LIMIT, komiX2: KOMI_X2, handicap: 0}));
+    /// @dev A game behind a minimal proxy, as created by GoFactory.
+    function _newGame() internal returns (Go go) {
+        go = Go(Clones.clone(address(implementation)));
+        go.initialize(black, white, Go.Options({moveTimeLimit: MOVE_TIME_LIMIT, komiX2: KOMI_X2, handicap: 0}));
+    }
+
+    function _cool(Go go) internal {
+        vm.cool(address(go));
+        vm.cool(address(implementation));
     }
 
     /// @dev A new game whose board, in storage slots 0 to 2, is set to `b`.
@@ -57,7 +68,7 @@ abstract contract GoTestBase is Test {
     function _tryPlay(Go go, uint256 p) internal returns (bool played, uint256 gasUsed) {
         address player = go.turn();
         bytes memory data = abi.encodeCall(go.play, (p % WIDTH, p / WIDTH));
-        vm.cool(address(go));
+        _cool(go);
         vm.prank(player);
         uint256 gasBefore = gasleft();
         (played,) = address(go).call(data);
@@ -69,7 +80,7 @@ abstract contract GoTestBase is Test {
     function _secondPassGas(Go go) internal returns (uint256) {
         _pass(go);
         address player = go.turn();
-        vm.cool(address(go));
+        _cool(go);
         vm.prank(player);
         uint256 gasBefore = gasleft();
         go.pass();

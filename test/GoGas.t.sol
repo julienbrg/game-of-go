@@ -16,7 +16,6 @@ import {GoTestBase} from "./utils/GoTestBase.sol";
  *         several sides, whose only liberty is found last.
  */
 contract GoGasTest is GoTestBase {
-    uint256 constant PLAY_GAS_CEILING = 2_500_000;
     /// @dev A rejected move can meet the same chain on all four sides
     uint256 constant REJECTED_PLAY_GAS_CEILING = 3_000_000;
 

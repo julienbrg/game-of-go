@@ -10,16 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Foundry tests, deployment script and CI
 - Tests of seki positions, crowded boards played through to scoring, move legality and liberties on random boards, and gas ceilings: 2.5M for a move and 5.5M for the scoring pass
 - Reason a game ended, score or resignation: `endReason()`, also in `getGameState()` and the `GameEnded` event
-- Move clock: a time limit per move set at deployment, from 5 minutes to 30 days (3 days by default in the deployment script), `turnDeadline()`, the `TurnStarted` event, and `claimTimeout()` to end the game once the limit has elapsed
+- Move clock: a time limit per move set per game, from 5 minutes to 30 days, `turnDeadline()`, the `TurnStarted` event, and `claimTimeout()` to end the game once the limit has elapsed
 - Cancel and draw by agreement: `makeOffer()`, `withdrawOffer()` and `acceptOffer()`, the `Draw` and `Canceled` results, the `Agreement` end reason, and the standing offers in `blackOffer()`, `whiteOffer()` and `getGameState()`
 - Scoring proposal in one call: `getScoringState()` returns the proposed scores, the stones marked dead, the acceptances and the deadline
-- Komi and handicap set at deployment: `komiX2()`, from 0 to 50 points in half-points, and `handicap()`, 2 to 9 stones on the traditional star points, after which White moves first
+- Komi and handicap set per game: `komiX2()`, from 0 to 50 points in half-points, and `handicap()`, 2 to 9 stones on the traditional star points, after which White moves first
+- `GoFactory`: open a game for a given opponent or for anyone, join or withdraw it, and list games, overall and by player. A game and its clock start when the opponent joins, and each one is a minimal proxy, with OpenZeppelin Contracts v5.7.0: opening and joining cost 1.6M gas under the Amsterdam rules, down from 20.6M for a full deployment
 
 ### Changed
 
 - Move the project from Hardhat to Foundry, with solc pinned to 0.8.39
 - `getGameState()` returns a struct
-- The `Go` constructor takes its settings as an `Options` struct, and `komiX2()` replaces the `KOMI_X2` constant
+- `Go` is set up by `initialize()` instead of its constructor, with its settings in an `Options` struct, and `komiX2()` replaces the `KOMI_X2` constant
+- The deployment script deploys the factory instead of a game
 - Equal scores, possible with a whole-number komi, are a draw
 
 ### Fixed
@@ -29,4 +31,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- Previous `Go` contract, `GoFactory` and their recorded Sepolia deployments
+- Previous `Go` contract, previous `GoFactory` and their recorded Sepolia deployments
