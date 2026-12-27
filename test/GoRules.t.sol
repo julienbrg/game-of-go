@@ -3,6 +3,7 @@ pragma solidity ^0.8.39;
 
 import {Go} from "../src/Go.sol";
 import {GoTestBase} from "./utils/GoTestBase.sol";
+import {ReferenceScoring} from "./utils/ReferenceScoring.sol";
 
 contract GoRulesTest is GoTestBase {
     // ---- Seki ----
@@ -100,7 +101,131 @@ contract GoRulesTest is GoTestBase {
         assertEq(go.stateAt(4, 0), WHITE, "disputed chain alive");
     }
 
+    // ---- Crowded board ----
+
+    function test_CrowdedBoardPlayedThroughToMutualAcceptance() public {
+        Go go = _playCrowdedGame(1);
+        (uint256[2] memory mask, uint256 blackArea, uint256 whiteArea) = new ReferenceScoring().verdict(_board(go));
+        assertEq(go.proposedBlackScoreX2(), int256(blackArea * 2), "proposed black score");
+        assertEq(go.proposedWhiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "proposed white score");
+
+        vm.prank(black);
+        go.acceptScore();
+        vm.prank(white);
+        go.acceptScore();
+
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Finished));
+        assertEq(go.blackScoreX2(), int256(blackArea * 2), "final black score");
+        assertEq(go.whiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "final white score");
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            if ((mask[p >> 8] >> (p & 255)) & 1 == 1) {
+                assertEq(go.stateAt(p % WIDTH, p / WIDTH), EMPTY, "dead stone removed");
+            }
+        }
+    }
+
+    function test_CrowdedBoardPlayedThroughToDispute() public {
+        Go go = _playCrowdedGame(2);
+        uint256[3] memory b = _board(go);
+        (uint256 blackArea, uint256 whiteArea) = _area(b);
+
+        vm.prank(black);
+        go.disputeScore();
+        _pass(go);
+        _pass(go);
+
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Finished));
+        assertEq(abi.encode(_board(go)), abi.encode(b), "no stone removed");
+        assertEq(go.blackScoreX2(), int256(blackArea * 2), "final black score");
+        assertEq(go.whiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "final white score");
+    }
+
     // ---- Helpers ----
+
+    /// @dev Plays until the board is full but for eyes and both players pass.
+    function _playCrowdedGame(uint256 seed) internal returns (Go go) {
+        go = new Go(black, white);
+        _playUntilFull(go, seed);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Scoring));
+
+        uint256[3] memory b = _board(go);
+        uint256 stones;
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            if (_at(b, p) != EMPTY) stones++;
+        }
+        assertGt(stones, 270, "crowded");
+        _assertAllGroupsHaveLiberties(b);
+    }
+
+    /// @dev Areas of each color, found by spreading the colors over the empty
+    ///      points until nothing changes.
+    function _area(uint256[3] memory b) internal pure returns (uint256 blackArea, uint256 whiteArea) {
+        uint256[361] memory reached;
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (uint256 p; p < BOARD_SIZE; p++) {
+                uint256 colors = _at(b, p);
+                if (colors == EMPTY) {
+                    colors = reached[p];
+                    if (p % WIDTH > 0) colors |= reached[p - 1];
+                    if (p % WIDTH < WIDTH - 1) colors |= reached[p + 1];
+                    if (p >= WIDTH) colors |= reached[p - WIDTH];
+                    if (p + WIDTH < BOARD_SIZE) colors |= reached[p + WIDTH];
+                }
+                if (colors != reached[p]) {
+                    reached[p] = colors;
+                    changed = true;
+                }
+            }
+        }
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            if (reached[p] == BLACK) blackArea++;
+            else if (reached[p] == WHITE) whiteArea++;
+        }
+    }
+
+    function _assertAllGroupsHaveLiberties(uint256[3] memory b) internal pure {
+        bool[361] memory alive = _withLiberties(b);
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            assertTrue(alive[p], "group without liberties");
+        }
+    }
+
+    /// @dev Flags the empty points and the stones whose group has a liberty, by
+    ///      spreading from the empty points to the stones until nothing changes.
+    function _withLiberties(uint256[3] memory b) internal pure returns (bool[361] memory alive) {
+        uint256[361] memory cells;
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            cells[p] = _at(b, p);
+            alive[p] = cells[p] == EMPTY;
+        }
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (uint256 i; i < 2 * BOARD_SIZE; i++) {
+                uint256 p = i < BOARD_SIZE ? i : 2 * BOARD_SIZE - 1 - i;
+                if (alive[p]) continue;
+                if (
+                    (p % WIDTH > 0 && _reaches(cells, alive, p - 1, p))
+                        || (p % WIDTH < WIDTH - 1 && _reaches(cells, alive, p + 1, p))
+                        || (p >= WIDTH && _reaches(cells, alive, p - WIDTH, p))
+                        || (p + WIDTH < BOARD_SIZE && _reaches(cells, alive, p + WIDTH, p))
+                ) {
+                    alive[p] = true;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    function _reaches(uint256[361] memory cells, bool[361] memory alive, uint256 from, uint256 to)
+        internal
+        pure
+        returns (bool)
+    {
+        return alive[from] && (cells[from] == EMPTY || cells[from] == cells[to]);
+    }
 
     function _assertNoneProposedDead(Go go) internal view {
         for (uint256 p; p < BOARD_SIZE; p++) {
