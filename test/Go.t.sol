@@ -246,8 +246,7 @@ contract GoTest is Test {
         assertEq(go.proposedBlackScoreX2(), 0, "proposed black score cleared");
         assertEq(go.proposedWhiteScoreX2(), 0, "proposed white score cleared");
         assertEq(go.scoringDeadline(), 0, "deadline cleared");
-        (,,,,,,,,, uint256 deadline) = go.getGameState();
-        assertEq(deadline, 0, "game state deadline cleared");
+        assertEq(go.getGameState().deadline, 0, "game state deadline cleared");
         assertEq(go.stateAt(1, 1), 2, "disputed stone still on the board");
     }
 

@@ -110,6 +110,20 @@ contract Go {
         Ko
     }
 
+    /// @dev Return value of getGameState()
+    struct GameState {
+        uint8[361] cells;
+        address currentTurn;
+        Phase currentPhase;
+        Result finalResult;
+        uint256 whiteStonesCaptured;
+        uint256 blackStonesCaptured;
+        uint256 moves;
+        bool previousMoveWasPass;
+        bool wasDisputed;
+        uint256 deadline;
+    }
+
     // ---------------------------------------------------------------------
     // Storage
     // ---------------------------------------------------------------------
@@ -384,38 +398,20 @@ contract Go {
     /**
      * @notice Aggregate game state for frontends.
      */
-    function getGameState()
-        external
-        view
-        returns (
-            uint8[361] memory cells,
-            address currentTurn,
-            Phase currentPhase,
-            Result finalResult,
-            uint256 whiteStonesCaptured,
-            uint256 blackStonesCaptured,
-            uint256 moves,
-            bool previousMoveWasPass,
-            bool wasDisputed,
-            uint256 deadline
-        )
-    {
+    function getGameState() external view returns (GameState memory state) {
         uint256[3] memory b = board;
         for (uint256 p; p < BOARD_SIZE; p++) {
-            cells[p] = _get(b, p);
+            state.cells[p] = _get(b, p);
         }
-        return (
-            cells,
-            turn,
-            phase,
-            result,
-            capturedByBlack,
-            capturedByWhite,
-            moveCount,
-            lastMoveWasPass,
-            disputed,
-            scoringDeadline
-        );
+        state.currentTurn = turn;
+        state.currentPhase = phase;
+        state.finalResult = result;
+        state.whiteStonesCaptured = capturedByBlack;
+        state.blackStonesCaptured = capturedByWhite;
+        state.moves = moveCount;
+        state.previousMoveWasPass = lastMoveWasPass;
+        state.wasDisputed = disputed;
+        state.deadline = scoringDeadline;
     }
 
     // ---------------------------------------------------------------------
