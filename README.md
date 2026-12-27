@@ -13,6 +13,7 @@ Built with [Foundry](https://book.getfoundry.sh/).
 - Time limit per move, from 5 minutes to 30 days, set per game. Once it has elapsed, anyone can end the game in favor of the player who was waiting. A late move still counts until someone does.
 - Area scoring (Chinese-style) with 7.5 komi for White.
 - On game end, dead stones are proposed automatically (Bouzy influence analysis). Players can accept, let the scoring window elapse, or dispute once and settle it on the board.
+- Either player can offer to cancel the game or call it a draw, and the game ends if the opponent accepts. An offer can be withdrawn, and lapses on the next move, pass or dispute.
 
 ## Install
 
@@ -78,6 +79,24 @@ cast send <GO_ADDRESS> "claimTimeout()" \
   --rpc-url http://127.0.0.1:8545 \
   --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 ```
+
+Either player can offer to cancel the game (`1`) or call it a draw (`2`). Offer after your own move rather than before it, since any move makes the offer lapse:
+
+```shell
+cast send <GO_ADDRESS> "makeOffer(uint8)" 2 \
+  --rpc-url http://127.0.0.1:8545 \
+  --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+```
+
+The opponent accepts by naming the same kind of offer, here with the key of Anvil's second account:
+
+```shell
+cast send <GO_ADDRESS> "acceptOffer(uint8)" 2 \
+  --rpc-url http://127.0.0.1:8545 \
+  --private-key 0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d
+```
+
+`withdrawOffer()` takes an offer back.
 
 ## Support
 
