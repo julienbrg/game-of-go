@@ -629,6 +629,95 @@ contract GoTest is Test {
         _assertOffers(go, Go.Offer.None, Go.Offer.None);
     }
 
+    function _expectAcceptReverts(Go go, address player, Go.Offer kind, bytes4 selector) internal {
+        vm.prank(player);
+        vm.expectRevert(selector);
+        go.acceptOffer(kind);
+    }
+
+    function _acceptOffer(Go go, address player, Go.Offer kind, Go.Result result) internal {
+        vm.expectEmit(address(go));
+        emit Go.OfferAccepted(player, kind);
+        _expectGameEnded(go, result, Go.EndReason.Agreement, 0, 0);
+        vm.prank(player);
+        go.acceptOffer(kind);
+        _assertEnded(go, result, Go.EndReason.Agreement);
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+        _assertClock(go, 0);
+    }
+
+    function test_DrawByAgreement() public {
+        Go go = _deploy();
+        _play(go, black, 3, 3);
+        _offer(go, black, Go.Offer.Draw);
+        _acceptOffer(go, white, Go.Offer.Draw, Go.Result.Draw);
+    }
+
+    function test_CancelByAgreement() public {
+        Go go = _deploy();
+        _offer(go, white, Go.Offer.Cancel);
+        _acceptOffer(go, black, Go.Offer.Cancel, Go.Result.Canceled);
+    }
+
+    function test_AgreementDuringScoring() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        _offer(go, white, Go.Offer.Draw);
+        _acceptOffer(go, black, Go.Offer.Draw, Go.Result.Draw);
+
+        vm.warp(go.scoringDeadline() + 1);
+        vm.expectRevert(Go.NotInScoringPhase.selector);
+        go.finalizeScore();
+    }
+
+    function test_OnlyTheOpponentAccepts() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        _expectAcceptReverts(go, black, Go.Offer.Draw, Go.NoSuchOffer.selector);
+        _expectAcceptReverts(go, stranger, Go.Offer.Draw, Go.NotAPlayer.selector);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Playing), "game goes on");
+    }
+
+    function test_AcceptingRequiresTheStandingKind() public {
+        Go go = _deploy();
+        _expectAcceptReverts(go, white, Go.Offer.None, Go.NoSuchOffer.selector);
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, black, Go.Offer.Cancel);
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+        _expectAcceptReverts(go, white, Go.Offer.None, Go.NoSuchOffer.selector);
+        _acceptOffer(go, white, Go.Offer.Cancel, Go.Result.Canceled);
+    }
+
+    function test_WithdrawnOrLapsedOfferCannotBeAccepted() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        vm.prank(black);
+        go.withdrawOffer();
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+
+        _offer(go, black, Go.Offer.Draw);
+        _play(go, black, 3, 3);
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+    }
+
+    function test_CrossingOffersWaitForAnAcceptance() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, white, Go.Offer.Draw);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Playing), "same offers don't end the game");
+        _acceptOffer(go, black, Go.Offer.Draw, Go.Result.Draw);
+
+        Go go2 = _deploy();
+        _offer(go2, black, Go.Offer.Draw);
+        _offer(go2, white, Go.Offer.Cancel);
+        _expectAcceptReverts(go2, black, Go.Offer.Draw, Go.NoSuchOffer.selector);
+        _acceptOffer(go2, black, Go.Offer.Cancel, Go.Result.Canceled);
+    }
+
     function test_NoOffersOnceTheGameIsFinished() public {
         Go go = _deploy();
         _offer(go, black, Go.Offer.Draw);
@@ -642,6 +731,7 @@ contract GoTest is Test {
         vm.prank(black);
         vm.expectRevert(Go.GameNotActive.selector);
         go.withdrawOffer();
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.GameNotActive.selector);
     }
 
     // ---- Gas sanity ----

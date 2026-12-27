@@ -37,6 +37,8 @@ pragma solidity ^0.8.39;
  *           This guarantees termination even in positions (such as seki)
  *           that no static analysis can classify correctly.
  *         - Either player may resign at any time before the game is finished.
+ *         - Either player may offer to cancel the game or call it a draw; it
+ *           ends if the opponent accepts before the next move, pass or dispute.
  *
  * @dev The board is packed into three uint256 words (2 bits per point).
  *      All rule processing (flood fills, captures, influence, scoring) runs
@@ -109,14 +111,17 @@ contract Go {
     enum Result {
         None,
         BlackWins,
-        WhiteWins
+        WhiteWins,
+        Draw,
+        Canceled
     }
 
     enum EndReason {
         None,
         Score,
         Resignation,
-        Timeout
+        Timeout,
+        Agreement
     }
 
     enum Offer {
@@ -226,6 +231,7 @@ contract Go {
     event Resigned(address indexed player);
     event OfferMade(address indexed player, Offer kind);
     event OfferWithdrawn(address indexed player);
+    event OfferAccepted(address indexed player, Offer kind);
     event GameEnded(Result result, EndReason reason, int256 blackScoreX2, int256 whiteScoreX2);
 
     // ---------------------------------------------------------------------
@@ -363,6 +369,20 @@ contract Go {
 
         _setOffer(Offer.None);
         emit OfferWithdrawn(msg.sender);
+    }
+
+    /**
+     * @notice Accept the opponent's standing offer, which ends the game
+     *         without a winner. Reverts unless the offer is of the given kind,
+     *         so that it can't be swapped for another before being accepted.
+     */
+    function acceptOffer(Offer kind) external {
+        _requirePlayerInGame();
+        Offer standing = msg.sender == black ? whiteOffer : blackOffer;
+        if (kind == Offer.None || kind != standing) revert NoSuchOffer();
+
+        emit OfferAccepted(msg.sender, kind);
+        _endGame(kind == Offer.Draw ? Result.Draw : Result.Canceled, EndReason.Agreement);
     }
 
     // ---------------------------------------------------------------------
