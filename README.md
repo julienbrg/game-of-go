@@ -9,12 +9,26 @@ Built with [Foundry](https://book.getfoundry.sh/).
 
 ## Rules
 
-- Tromp-Taylor mechanics: Black moves first, alternating turns, suicide forbidden, positional superko.
+Based on the [Tromp-Taylor rules](https://tromp.github.io/go.html), with [differences](#differences-from-tromp-taylor):
+
+- Black moves first, players alternate, and two consecutive passes end play. Suicide is forbidden, and no move may recreate an earlier board position (positional superko).
 - Time limit per move, from 5 minutes to 30 days, set per game. Once it has elapsed, anyone can end the game in favor of the player who was waiting. A late move still counts until someone does.
 - Area scoring (Chinese-style) with komi for White, from 0 to 50 points, set per game. Equal scores, possible with a whole-number komi, are a draw.
 - Optional handicap of 2 to 9 stones, set per game. Black's stones start on the traditional star points and White moves first. White gets no compensation other than the komi.
-- On game end, dead stones are proposed automatically (Bouzy influence analysis). Players can accept, let the scoring window elapse, or dispute once and settle it on the board.
+- When play ends, the contract marks dead stones automatically (Bouzy influence analysis) and proposes a score without them. It is final once both players accept it, or once anyone finalizes it after the 24-hour scoring window.
+- Until the score is final, either player can dispute it, but only one dispute is possible per game. Play resumes with the disputer to move, and after the next two consecutive passes the board is scored as it stands.
+- Either player can resign at any time before the game is finished.
 - Either player can offer to cancel the game or call it a draw, and the game ends if the opponent accepts. An offer can be withdrawn, and lapses on the next move, pass or dispute.
+
+### Differences from Tromp-Taylor
+
+- **Suicide** is forbidden. Tromp-Taylor allows it.
+- **Dead stones** are removed automatically. Tromp-Taylor scores the board as it stands, or, in an optional amendment, lets the players agree on which points to empty after two consecutive passes. Here they can't choose the stones, and a score nobody disputes can be finalized without their agreement.
+- **After a dispute**, the disputer moves next even if they passed last, and the next two consecutive passes always end the game as it stands. In the amendment, turns keep alternating, and it takes four consecutive passes to end the game without an agreement.
+- **Handicap stones** have fixed places. In Tromp-Taylor, they are consecutive moves that Black plays anywhere.
+- **Timeout, resignation and agreement** can also end a game. Tromp-Taylor doesn't cover them.
+
+Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 
 ## Install
 

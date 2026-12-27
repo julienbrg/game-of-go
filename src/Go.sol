@@ -11,7 +11,8 @@ import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.s
  *         players confirm (or simply do nothing), and disagreement is settled
  *         on the board.
  *
- *         Core rules (Tromp-Taylor mechanics):
+ *         Core rules, based on Tromp-Taylor (https://tromp.github.io/go.html)
+ *         with the differences listed below:
  *         - Black moves first, players alternate; passing is allowed.
  *         - In a handicap game, Black starts with 2 to 9 stones on the
  *           traditional star points and White moves first. White gets no
@@ -33,17 +34,34 @@ import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.s
  *           score (stones + empty regions bordered exclusively by one color)
  *           plus komi for White, set per game. Equal scores are a draw.
  *         - Either player may ACCEPT the verdict; both acceptances finalize
- *           immediately. If neither disputes within SCORING_WINDOW, anyone
- *           may finalize the verdict.
- *         - Either player may DISPUTE the verdict once per game: play resumes
- *           with the disputer to move. When the game next ends by two passes,
- *           the board is scored exactly as it stands (no removals) — i.e.,
- *           the dispute is settled the way humans settle it: by capturing.
- *           This guarantees termination even in positions (such as seki)
- *           that no static analysis can classify correctly.
+ *           immediately. Once SCORING_WINDOW has elapsed, anyone may finalize
+ *           the verdict; until someone does, a late dispute still counts.
+ *         - Either player may DISPUTE the verdict, but only one dispute is
+ *           possible per game: play resumes with the disputer to move. When
+ *           the game next ends by two passes, the board is scored exactly as
+ *           it stands (no removals) — i.e., the dispute is settled the way
+ *           humans settle it: by capturing. This guarantees termination even
+ *           in positions (such as seki) that the analysis can misjudge.
  *         - Either player may resign at any time before the game is finished.
  *         - Either player may offer to cancel the game or call it a draw; it
  *           ends if the opponent accepts before the next move, pass or dispute.
+ *
+ *         Differences from Tromp-Taylor:
+ *         - Suicide is forbidden. Tromp-Taylor allows it.
+ *         - Dead stones are removed automatically. Tromp-Taylor scores the
+ *           board as it stands, or, in an optional amendment, lets the players
+ *           agree on which points to empty after two consecutive passes. Here
+ *           they can't choose the stones, and a verdict nobody disputes can be
+ *           finalized without their agreement.
+ *         - After a dispute, the disputer moves next even if they passed last,
+ *           and the next two consecutive passes always end the game as it
+ *           stands. In the amendment, turns keep alternating, and it takes four
+ *           consecutive passes to end the game without an agreement.
+ *         - Handicap stones have fixed places. In Tromp-Taylor, they are
+ *           consecutive moves that Black plays anywhere.
+ *         - A game can also end by timeout, resignation or agreement, which
+ *           Tromp-Taylor doesn't cover.
+ *         Komi is not a difference: Tromp-Taylor allows it by prior agreement.
  *
  * @dev The board is packed into three uint256 words (2 bits per point).
  *      All rule processing (flood fills, captures, influence, scoring) runs
@@ -482,9 +500,10 @@ contract Go is Initializable {
 
     /**
      * @notice Reject the proposed verdict and resume play, with the disputer
-     *         to move and a new move clock. Only one dispute is possible per game: when the game
-     *         next ends by two passes it is scored exactly as the board
-     *         stands, so contested stones must actually be captured.
+     *         to move and a new move clock. Only one dispute is possible per
+     *         game: when the game next ends by two passes it is scored exactly
+     *         as the board stands, so contested stones must actually be
+     *         captured.
      */
     function disputeScore() external {
         if (phase != Phase.Scoring) revert NotInScoringPhase();
