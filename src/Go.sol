@@ -14,6 +14,9 @@ pragma solidity ^0.8.39;
  *         - A move places a stone on an empty point; opposing groups left
  *           without liberties are removed first, then the played stone's own
  *           group must have a liberty (suicide is forbidden).
+ *         - Each move has a time limit, set per game. Once it has elapsed,
+ *           anyone may end the game in favor of the player who was waiting;
+ *           until someone does, a late move still counts.
  *         - Positional superko: no move may recreate any previous whole-board
  *           position (subsumes the simple ko rule).
  *
@@ -50,6 +53,7 @@ contract Go {
     error GameNotActive();
     error NotInScoringPhase();
     error ScoringWindowStillOpen();
+    error MoveTimeNotElapsed();
     error OffBoard();
     error Occupied();
     error SuicideForbidden();
@@ -110,7 +114,8 @@ contract Go {
     enum EndReason {
         None,
         Score,
-        Resignation
+        Resignation,
+        Timeout
     }
 
     enum MoveError {
@@ -303,6 +308,17 @@ contract Go {
 
         emit Resigned(msg.sender);
         _endGame(msg.sender == black ? Result.WhiteWins : Result.BlackWins, EndReason.Resignation);
+    }
+
+    /**
+     * @notice End the game in favor of the player who is waiting, once the
+     *         player to move has run out of time. Callable by anyone. A late
+     *         move or pass still counts as long as nobody has called this.
+     */
+    function claimTimeout() external {
+        if (phase != Phase.Playing) revert GameNotActive();
+        if (block.timestamp <= turnDeadline) revert MoveTimeNotElapsed();
+        _endGame(turn == black ? Result.WhiteWins : Result.BlackWins, EndReason.Timeout);
     }
 
     // ---------------------------------------------------------------------

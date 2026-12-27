@@ -478,6 +478,68 @@ contract GoTest is Test {
         _assertClock(go, 0);
     }
 
+    function test_ClaimTimeoutRevertsUntilDeadlineHasPassed() public {
+        Go go = _deploy();
+        vm.warp(go.turnDeadline());
+        vm.prank(white);
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+
+        skip(1);
+        _expectGameEnded(go, Go.Result.WhiteWins, Go.EndReason.Timeout, 0, 0);
+        vm.prank(white);
+        go.claimTimeout();
+        _assertEnded(go, Go.Result.WhiteWins, Go.EndReason.Timeout);
+        _assertClock(go, 0);
+
+        vm.expectRevert(Go.GameNotActive.selector);
+        go.claimTimeout();
+    }
+
+    function test_ClaimTimeoutByAnyoneAgainstWhite() public {
+        Go go = _deploy();
+        _play(go, black, 3, 3);
+        vm.warp(go.turnDeadline() + 1);
+
+        _expectGameEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout, 0, 0);
+        vm.prank(stranger);
+        go.claimTimeout();
+        _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout);
+    }
+
+    function test_LateMoveCountsUntilTimeoutIsClaimed() public {
+        Go go = _deploy();
+        vm.warp(go.turnDeadline() + 1);
+        _play(go, black, 3, 3);
+        assertEq(go.stateAt(3, 3), 1, "late move played");
+
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+
+        vm.warp(go.turnDeadline() + 1);
+        _pass(go, white);
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+    }
+
+    function test_ClaimTimeoutAroundDispute() public {
+        Go go = _deploy();
+        _pass(go, black);
+        _pass(go, white);
+        skip(MOVE_TIME_LIMIT + 1);
+        vm.expectRevert(Go.GameNotActive.selector);
+        go.claimTimeout();
+
+        vm.prank(white);
+        go.disputeScore();
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+
+        vm.warp(go.turnDeadline() + 1);
+        go.claimTimeout();
+        _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout);
+    }
+
     // ---- Gas sanity ----
     function test_GasSanity() public {
         uint256 gasBefore = gasleft();
