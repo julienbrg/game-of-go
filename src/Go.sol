@@ -1,0 +1,889 @@
+// SPDX-License-Identifier: GPL-3.0
+pragma solidity ^0.8.39;
+
+/**
+ * @title Go
+ * @notice A complete, rules-enforcing implementation of the game of Go (19x19)
+ *         with automatic dead-stone determination at the end of the game,
+ *         mirroring common play: the "server" proposes which stones are dead,
+ *         players confirm (or simply do nothing), and disagreement is settled
+ *         on the board.
+ *
+ *         Core rules (Tromp-Taylor mechanics):
+ *         - Black moves first, players alternate; passing is allowed.
+ *         - A move places a stone on an empty point; opposing groups left
+ *           without liberties are removed first, then the played stone's own
+ *           group must have a liberty (suicide is forbidden).
+ *         - Positional superko: no move may recreate any previous whole-board
+ *           position (subsumes the simple ko rule).
+ *
+ *         End of game and scoring:
+ *         - Two consecutive passes end play and enter the SCORING phase.
+ *         - The contract runs a deterministic dead-stone analysis (Bouzy
+ *           5/21 dilation-erosion influence): chains sitting in opponent
+ *           influence are marked dead. It removes them and computes an area
+ *           score (stones + empty regions bordered exclusively by one color)
+ *           with 7.5 komi for White.
+ *         - Either player may ACCEPT the verdict; both acceptances finalize
+ *           immediately. If neither disputes within SCORING_WINDOW, anyone
+ *           may finalize the verdict.
+ *         - Either player may DISPUTE the verdict once per game: play resumes
+ *           with the disputer to move. When the game next ends by two passes,
+ *           the board is scored exactly as it stands (no removals) — i.e.,
+ *           the dispute is settled the way humans settle it: by capturing.
+ *           This guarantees termination even in positions (such as seki)
+ *           that no static analysis can classify correctly.
+ *         - Either player may resign at any time before the game is finished.
+ *
+ * @dev The board is packed into three uint256 words (2 bits per point).
+ *      All rule processing (flood fills, captures, influence, scoring) runs
+ *      on in-memory copies; a move costs a fixed 3 SLOADs + 3 SSTOREs of
+ *      board state regardless of complexity.
+ */
+contract Go {
+    // ---------------------------------------------------------------------
+    // Errors
+    // ---------------------------------------------------------------------
+
+    error NotAPlayer();
+    error NotYourTurn();
+    error GameNotActive();
+    error NotInScoringPhase();
+    error ScoringWindowStillOpen();
+    error OffBoard();
+    error Occupied();
+    error SuicideForbidden();
+    error KoViolation();
+
+    // ---------------------------------------------------------------------
+    // Constants
+    // ---------------------------------------------------------------------
+
+    /// @notice Board width/height
+    uint256 public constant WIDTH = 19;
+    /// @notice Total number of intersections
+    uint256 public constant BOARD_SIZE = WIDTH * WIDTH; // 361
+    /// @notice Komi awarded to White, in half-points (15 = 7.5 points)
+    uint256 public constant KOMI_X2 = 15;
+    /// @notice Time players have to accept or dispute the automatic verdict
+    uint256 public constant SCORING_WINDOW = 24 hours;
+
+    /// @dev Bouzy influence parameters (5 dilations, 21 erosions, seed 32)
+    int256 private constant INFLUENCE_SEED = 32;
+    uint256 private constant DILATIONS = 5;
+    uint256 private constant EROSIONS = 21;
+
+    uint8 private constant EMPTY = 0;
+    uint8 private constant BLACK = 1;
+    uint8 private constant WHITE = 2;
+
+    // ---------------------------------------------------------------------
+    // Types
+    // ---------------------------------------------------------------------
+
+    enum Phase {
+        Playing,
+        Scoring,
+        Finished
+    }
+
+    enum Result {
+        None,
+        BlackWins,
+        WhiteWins
+    }
+
+    enum MoveError {
+        None,
+        Occupied,
+        Suicide,
+        Ko
+    }
+
+    // ---------------------------------------------------------------------
+    // Storage
+    // ---------------------------------------------------------------------
+
+    /// @notice Address playing Black (moves first)
+    address public immutable black;
+    /// @notice Address playing White
+    address public immutable white;
+
+    /// @dev Packed board: 2 bits per intersection, 128 intersections per word
+    uint256[3] private board;
+
+    /// @notice Player to move (meaningful while phase == Playing)
+    address public turn;
+    /// @notice Current phase of the game
+    Phase public phase;
+    /// @notice Final result of the game
+    Result public result;
+    /// @notice True once a scoring verdict has been disputed (once per game)
+    bool public disputed;
+
+    /// @notice Total moves made (plays and passes)
+    uint256 public moveCount;
+    /// @notice White stones captured by Black during play
+    uint256 public capturedByBlack;
+    /// @notice Black stones captured by White during play
+    uint256 public capturedByWhite;
+    /// @dev True if the previous action was a pass (two in a row end play)
+    bool public lastMoveWasPass;
+
+    /// @notice Proposed Black score in half-points (set on entering Scoring)
+    int256 public proposedBlackScoreX2;
+    /// @notice Proposed White score in half-points, komi included
+    int256 public proposedWhiteScoreX2;
+    /// @notice Deadline after which the proposed verdict may be finalized
+    uint256 public scoringDeadline;
+    /// @notice Whether Black has accepted the current verdict
+    bool public blackAccepted;
+    /// @notice Whether White has accepted the current verdict
+    bool public whiteAccepted;
+    /// @dev Bitmask (361 bits over two words) of stones marked dead
+    uint256[2] private deadMask;
+
+    /// @notice Final Black score in half-points, set at game end
+    int256 public blackScoreX2;
+    /// @notice Final White score in half-points (komi included), set at game end
+    int256 public whiteScoreX2;
+
+    /// @dev Every whole-board position ever reached (positional superko)
+    mapping(bytes32 => bool) private seenPositions;
+
+    // ---------------------------------------------------------------------
+    // Events
+    // ---------------------------------------------------------------------
+
+    event GameStarted(address indexed black, address indexed white);
+    event Move(address indexed player, uint256 x, uint256 y, uint256 moveNumber);
+    event Pass(address indexed player, uint256 moveNumber);
+    event Capture(address indexed player, uint256 count);
+    event ScoreProposed(int256 blackScoreX2, int256 whiteScoreX2, uint256 stonesMarkedDead, uint256 deadline);
+    event ScoreAccepted(address indexed player);
+    event ScoreDisputed(address indexed player);
+    event Resigned(address indexed player);
+    event GameEnded(Result result, int256 blackScoreX2, int256 whiteScoreX2);
+
+    // ---------------------------------------------------------------------
+    // Constructor
+    // ---------------------------------------------------------------------
+
+    constructor(address _black, address _white) {
+        require(_black != address(0) && _white != address(0), "zero address");
+        require(_black != _white, "players must differ");
+
+        black = _black;
+        white = _white;
+        turn = _black; // Black plays first
+
+        // Register the empty board so no move may ever recreate it.
+        seenPositions[_hashBoard([uint256(0), uint256(0), uint256(0)])] = true;
+
+        emit GameStarted(_black, _white);
+    }
+
+    // ---------------------------------------------------------------------
+    // Player actions — play
+    // ---------------------------------------------------------------------
+
+    /**
+     * @notice Place a stone at (x, y). Reverts if the move is illegal.
+     */
+    function play(uint256 x, uint256 y) external {
+        _requireOnMove();
+        if (x >= WIDTH || y >= WIDTH) revert OffBoard();
+
+        uint8 me = msg.sender == black ? BLACK : WHITE;
+        uint256 pos = y * WIDTH + x;
+
+        (uint256[3] memory b, uint256 captured, bytes32 newHash, MoveError err) = _evaluateMove(pos, me);
+
+        if (err == MoveError.Occupied) revert Occupied();
+        if (err == MoveError.Suicide) revert SuicideForbidden();
+        if (err == MoveError.Ko) revert KoViolation();
+
+        seenPositions[newHash] = true;
+        board = b;
+
+        if (captured > 0) {
+            if (me == BLACK) {
+                capturedByBlack += captured;
+            } else {
+                capturedByWhite += captured;
+            }
+            emit Capture(msg.sender, captured);
+        }
+
+        lastMoveWasPass = false;
+        moveCount++;
+        turn = msg.sender == black ? white : black;
+
+        emit Move(msg.sender, x, y, moveCount);
+    }
+
+    /**
+     * @notice Pass the turn. Two consecutive passes end play. On the first
+     *         ending, the contract proposes a scored verdict with dead stones
+     *         removed automatically. If that verdict was previously disputed,
+     *         the game instead ends scored exactly as the board stands.
+     */
+    function pass() external {
+        _requireOnMove();
+
+        moveCount++;
+        emit Pass(msg.sender, moveCount);
+
+        if (lastMoveWasPass) {
+            if (disputed) {
+                _finishAsIs();
+            } else {
+                _proposeScore();
+            }
+        } else {
+            lastMoveWasPass = true;
+            turn = msg.sender == black ? white : black;
+        }
+    }
+
+    /**
+     * @notice Resign the game. Allowed at any time before the game finishes,
+     *         even when it is not the caller's turn.
+     */
+    function resign() external {
+        if (phase == Phase.Finished) revert GameNotActive();
+        if (msg.sender != black && msg.sender != white) revert NotAPlayer();
+
+        phase = Phase.Finished;
+        result = msg.sender == black ? Result.WhiteWins : Result.BlackWins;
+
+        emit Resigned(msg.sender);
+        emit GameEnded(result, blackScoreX2, whiteScoreX2);
+    }
+
+    // ---------------------------------------------------------------------
+    // Player actions — scoring phase
+    // ---------------------------------------------------------------------
+
+    /**
+     * @notice Accept the proposed verdict. When both players accept, the
+     *         game finalizes immediately with the marked stones removed.
+     */
+    function acceptScore() external {
+        if (phase != Phase.Scoring) revert NotInScoringPhase();
+        if (msg.sender != black && msg.sender != white) revert NotAPlayer();
+
+        if (msg.sender == black) blackAccepted = true;
+        else whiteAccepted = true;
+
+        emit ScoreAccepted(msg.sender);
+
+        if (blackAccepted && whiteAccepted) {
+            _finalizeProposal();
+        }
+    }
+
+    /**
+     * @notice Finalize the proposed verdict after the scoring window has
+     *         elapsed without a dispute. Callable by anyone.
+     */
+    function finalizeScore() external {
+        if (phase != Phase.Scoring) revert NotInScoringPhase();
+        if (block.timestamp <= scoringDeadline) revert ScoringWindowStillOpen();
+        _finalizeProposal();
+    }
+
+    /**
+     * @notice Reject the proposed verdict and resume play, with the disputer
+     *         to move. Only one dispute is possible per game: when the game
+     *         next ends by two passes it is scored exactly as the board
+     *         stands, so contested stones must actually be captured.
+     */
+    function disputeScore() external {
+        if (phase != Phase.Scoring) revert NotInScoringPhase();
+        if (msg.sender != black && msg.sender != white) revert NotAPlayer();
+
+        disputed = true;
+        blackAccepted = false;
+        whiteAccepted = false;
+        lastMoveWasPass = false;
+        phase = Phase.Playing;
+        turn = msg.sender;
+
+        emit ScoreDisputed(msg.sender);
+    }
+
+    // ---------------------------------------------------------------------
+    // Views
+    // ---------------------------------------------------------------------
+
+    /**
+     * @notice Whether placing a stone at (x, y) would be legal for the player
+     *         currently on move.
+     */
+    function isLegalMove(uint256 x, uint256 y) external view returns (bool) {
+        if (phase != Phase.Playing || x >= WIDTH || y >= WIDTH) return false;
+        uint8 me = turn == black ? BLACK : WHITE;
+        (,,, MoveError err) = _evaluateMove(y * WIDTH + x, me);
+        return err == MoveError.None;
+    }
+
+    /**
+     * @notice The state of the intersection at (x, y): 0 empty, 1 black, 2 white.
+     */
+    function stateAt(uint256 x, uint256 y) external view returns (uint8) {
+        if (x >= WIDTH || y >= WIDTH) revert OffBoard();
+        uint256[3] memory b = board;
+        return _get(b, y * WIDTH + x);
+    }
+
+    /**
+     * @notice Whether the stone at (x, y) is marked dead in the current
+     *         scoring proposal.
+     */
+    function proposedDead(uint256 x, uint256 y) external view returns (bool) {
+        if (x >= WIDTH || y >= WIDTH) revert OffBoard();
+        uint256 pos = y * WIDTH + x;
+        return (deadMask[pos >> 8] >> (pos & 255)) & 1 == 1;
+    }
+
+    /**
+     * @notice The full board as a flat array indexed by y * 19 + x.
+     */
+    function getBoard() external view returns (uint8[361] memory cells) {
+        uint256[3] memory b = board;
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            cells[p] = _get(b, p);
+        }
+    }
+
+    /**
+     * @notice Area score of the current position as it stands (no removals),
+     *         in half-points, komi included. Purely informational.
+     */
+    function currentScore() external view returns (int256 blackX2, int256 whiteX2) {
+        uint256[3] memory b = board;
+        (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
+        return (int256(blackArea * 2), int256(whiteArea * 2 + KOMI_X2));
+    }
+
+    /**
+     * @notice Aggregate game state for frontends.
+     */
+    function getGameState()
+        external
+        view
+        returns (
+            uint8[361] memory cells,
+            address currentTurn,
+            Phase currentPhase,
+            Result finalResult,
+            uint256 whiteStonesCaptured,
+            uint256 blackStonesCaptured,
+            uint256 moves,
+            bool previousMoveWasPass,
+            bool wasDisputed,
+            uint256 deadline
+        )
+    {
+        uint256[3] memory b = board;
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            cells[p] = _get(b, p);
+        }
+        return (
+            cells,
+            turn,
+            phase,
+            result,
+            capturedByBlack,
+            capturedByWhite,
+            moveCount,
+            lastMoveWasPass,
+            disputed,
+            scoringDeadline
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // Core rules engine
+    // ---------------------------------------------------------------------
+
+    /**
+     * @dev Simulates placing a stone of color `me` at `pos`: resolves
+     *      captures, checks suicide, checks positional superko.
+     */
+    function _evaluateMove(uint256 pos, uint8 me)
+        private
+        view
+        returns (uint256[3] memory b, uint256 captured, bytes32 newHash, MoveError err)
+    {
+        b = board;
+
+        if (_get(b, pos) != EMPTY) {
+            return (b, 0, bytes32(0), MoveError.Occupied);
+        }
+
+        uint8 opp = me == BLACK ? WHITE : BLACK;
+        _set(b, pos, me);
+
+        (uint256[4] memory nb, uint256 nCount) = _neighbors(pos);
+        for (uint256 i; i < nCount; i++) {
+            if (_get(b, nb[i]) == opp && !_hasLiberty(b, nb[i])) {
+                captured += _removeGroup(b, nb[i]);
+            }
+        }
+
+        if (captured == 0 && !_hasLiberty(b, pos)) {
+            return (b, 0, bytes32(0), MoveError.Suicide);
+        }
+
+        newHash = _hashBoard(b);
+        if (seenPositions[newHash]) {
+            return (b, captured, newHash, MoveError.Ko);
+        }
+
+        return (b, captured, newHash, MoveError.None);
+    }
+
+    /**
+     * @dev True if the group containing the stone at `start` has a liberty.
+     */
+    function _hasLiberty(uint256[3] memory b, uint256 start) private pure returns (bool) {
+        uint8 color = _get(b, start);
+        bool[BOARD_SIZE] memory visited;
+        uint256[BOARD_SIZE] memory stack;
+        uint256 top;
+
+        stack[top++] = start;
+        visited[start] = true;
+
+        while (top > 0) {
+            uint256 cur = stack[--top];
+            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
+            for (uint256 i; i < nCount; i++) {
+                uint256 n = nb[i];
+                uint8 s = _get(b, n);
+                if (s == EMPTY) {
+                    return true;
+                }
+                if (s == color && !visited[n]) {
+                    visited[n] = true;
+                    stack[top++] = n;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @dev Removes the group containing `start` from the in-memory board.
+     */
+    function _removeGroup(uint256[3] memory b, uint256 start) private pure returns (uint256 removed) {
+        uint8 color = _get(b, start);
+        uint256[BOARD_SIZE] memory stack;
+        uint256 top;
+
+        stack[top++] = start;
+        _set(b, start, EMPTY);
+        removed = 1;
+
+        while (top > 0) {
+            uint256 cur = stack[--top];
+            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
+            for (uint256 i; i < nCount; i++) {
+                uint256 n = nb[i];
+                if (_get(b, n) == color) {
+                    _set(b, n, EMPTY);
+                    removed++;
+                    stack[top++] = n;
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // End of game: proposal, finalization, scoring
+    // ---------------------------------------------------------------------
+
+    /// @dev Enters the Scoring phase with an automatic dead-stone verdict.
+    function _proposeScore() private {
+        phase = Phase.Scoring;
+        scoringDeadline = block.timestamp + SCORING_WINDOW;
+
+        uint256[3] memory b = board;
+        (uint256[2] memory mask, uint256 removedCount) = _findDeadStones(b);
+        deadMask = mask;
+
+        _removeMasked(b, mask);
+        (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
+
+        proposedBlackScoreX2 = int256(blackArea * 2);
+        proposedWhiteScoreX2 = int256(whiteArea * 2 + KOMI_X2);
+
+        emit ScoreProposed(proposedBlackScoreX2, proposedWhiteScoreX2, removedCount, scoringDeadline);
+    }
+
+    /// @dev Finalizes the proposed verdict: removes dead stones and records scores.
+    function _finalizeProposal() private {
+        phase = Phase.Finished;
+
+        uint256[3] memory b = board;
+        _removeMasked(b, deadMask);
+        board = b;
+
+        blackScoreX2 = proposedBlackScoreX2;
+        whiteScoreX2 = proposedWhiteScoreX2;
+        result = blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins;
+
+        emit GameEnded(result, blackScoreX2, whiteScoreX2);
+    }
+
+    /// @dev Ends the game scored exactly as the board stands (post-dispute path).
+    function _finishAsIs() private {
+        phase = Phase.Finished;
+
+        uint256[3] memory b = board;
+        (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
+
+        blackScoreX2 = int256(blackArea * 2);
+        whiteScoreX2 = int256(whiteArea * 2 + KOMI_X2);
+        result = blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins;
+
+        emit GameEnded(result, blackScoreX2, whiteScoreX2);
+    }
+
+    /**
+     * @dev Area scoring: each player's area is their stones plus every empty
+     *      region whose border consists solely of their stones.
+     */
+    function _scoreArea(uint256[3] memory b) private pure returns (uint256 blackArea, uint256 whiteArea) {
+        bool[BOARD_SIZE] memory visited;
+        uint256[BOARD_SIZE] memory stack;
+
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            uint8 s = _get(b, p);
+            if (s == BLACK) {
+                blackArea++;
+                continue;
+            }
+            if (s == WHITE) {
+                whiteArea++;
+                continue;
+            }
+            if (visited[p]) continue;
+
+            (uint256 regionSize, uint256 borders) = _fillEmptyRegion(b, visited, stack, p);
+
+            if (borders == 1) {
+                blackArea += regionSize;
+            } else if (borders == 2) {
+                whiteArea += regionSize;
+            }
+        }
+    }
+
+    /**
+     * @dev Flood-fills the empty region containing `start`. Returns region
+     *      size and a bitmask of bordering colors (bit 0 Black, bit 1 White).
+     */
+    function _fillEmptyRegion(
+        uint256[3] memory b,
+        bool[BOARD_SIZE] memory visited,
+        uint256[BOARD_SIZE] memory stack,
+        uint256 start
+    ) private pure returns (uint256 regionSize, uint256 borders) {
+        uint256 top;
+        stack[top++] = start;
+        visited[start] = true;
+
+        while (top > 0) {
+            uint256 cur = stack[--top];
+            regionSize++;
+            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
+            for (uint256 i; i < nCount; i++) {
+                uint256 n = nb[i];
+                uint8 ns = _get(b, n);
+                if (ns == EMPTY) {
+                    if (!visited[n]) {
+                        visited[n] = true;
+                        stack[top++] = n;
+                    }
+                } else {
+                    borders |= ns;
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Dead-stone analysis (Bouzy dilation/erosion influence)
+    // ---------------------------------------------------------------------
+
+    /**
+     * @dev Finds chains to mark dead, in two passes:
+     *      Pass 1 computes an influence map with every stone seeded. Chains
+     *      whose summed influence carries the opponent's sign are dead;
+     *      chains whose sum is exactly zero are ambiguous (a dead stone
+     *      neutralizes the influence field around itself, which can pin its
+     *      own verdict at zero).
+     *      Pass 2 recomputes influence with the dead and ambiguous chains
+     *      unseeded, then asks of each ambiguous chain: if these stones
+     *      vanished, whose area would this be? Opponent-signed means dead;
+     *      zero or own-signed means the chain stays alive (the safe default).
+     */
+    function _findDeadStones(uint256[3] memory b) private pure returns (uint256[2] memory mask, uint256 removedCount) {
+        uint256[3] memory b0 = [b[0], b[1], b[2]];
+        uint256[2] memory uncertain;
+
+        removedCount = _classifyPass(b0, mask, uncertain);
+
+        if (uncertain[0] == 0 && uncertain[1] == 0) {
+            return (mask, removedCount);
+        }
+
+        uint256[3] memory b1 = [b0[0], b0[1], b0[2]];
+        _removeMasked(b1, mask);
+        _removeMasked(b1, uncertain);
+
+        int256[361] memory infl2 = _influence(b1);
+        removedCount += _resolveUncertain(b0, infl2, mask, uncertain);
+    }
+
+    /// @dev Pass 1: marks strictly opponent-signed chains dead in `mask` and
+    ///      zero-sum chains in `uncertain`. Returns stones marked dead.
+    function _classifyPass(uint256[3] memory b0, uint256[2] memory mask, uint256[2] memory uncertain)
+        private
+        pure
+        returns (uint256 removedCount)
+    {
+        int256[361] memory infl = _influence(b0);
+        bool[BOARD_SIZE] memory visited;
+        uint256[BOARD_SIZE] memory stack;
+
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            uint8 s = _get(b0, p);
+            if (s == EMPTY || visited[p]) continue;
+
+            int256 sum = _chainInfluence(b0, infl, visited, stack, p);
+
+            if ((s == BLACK && sum < 0) || (s == WHITE && sum > 0)) {
+                removedCount += _markChain(b0, mask, p);
+            } else if (sum == 0) {
+                _markChain(b0, uncertain, p);
+            }
+        }
+    }
+
+    /// @dev Pass 2: resolves ambiguous chains against the reseeded field.
+    function _resolveUncertain(
+        uint256[3] memory b0,
+        int256[361] memory infl2,
+        uint256[2] memory mask,
+        uint256[2] memory uncertain
+    ) private pure returns (uint256 removedCount) {
+        bool[BOARD_SIZE] memory visited;
+        uint256[BOARD_SIZE] memory stack;
+
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            if ((uncertain[p >> 8] >> (p & 255)) & 1 == 0 || visited[p]) {
+                continue;
+            }
+
+            uint8 s = _get(b0, p);
+            int256 sum = _chainInfluence(b0, infl2, visited, stack, p);
+
+            if ((s == BLACK && sum < 0) || (s == WHITE && sum > 0)) {
+                removedCount += _markChain(b0, mask, p);
+            }
+        }
+    }
+
+    /// @dev Flood-fills the chain containing `start` and sums its influence.
+    function _chainInfluence(
+        uint256[3] memory work,
+        int256[361] memory infl,
+        bool[BOARD_SIZE] memory visited,
+        uint256[BOARD_SIZE] memory stack,
+        uint256 start
+    ) private pure returns (int256 sum) {
+        uint8 color = _get(work, start);
+        uint256 top;
+        stack[top++] = start;
+        visited[start] = true;
+
+        while (top > 0) {
+            uint256 cur = stack[--top];
+            sum += infl[cur];
+            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
+            for (uint256 i; i < nCount; i++) {
+                uint256 q = nb[i];
+                if (!visited[q] && _get(work, q) == color) {
+                    visited[q] = true;
+                    stack[top++] = q;
+                }
+            }
+        }
+    }
+
+    /// @dev Sets the bit of every stone in the chain containing `start` in
+    ///      `target`, without modifying the board. Returns the chain size.
+    function _markChain(uint256[3] memory b, uint256[2] memory target, uint256 start) private pure returns (uint256 n) {
+        uint8 color = _get(b, start);
+        bool[BOARD_SIZE] memory visited;
+        uint256[BOARD_SIZE] memory stack;
+        uint256 top;
+
+        stack[top++] = start;
+        visited[start] = true;
+
+        while (top > 0) {
+            uint256 cur = stack[--top];
+            target[cur >> 8] |= (uint256(1) << (cur & 255));
+            n++;
+            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
+            for (uint256 i; i < nCount; i++) {
+                uint256 q = nb[i];
+                if (!visited[q] && _get(b, q) == color) {
+                    visited[q] = true;
+                    stack[top++] = q;
+                }
+            }
+        }
+    }
+
+    /**
+     * @dev Bouzy 5/21 influence map. Black stones seed +INFLUENCE_SEED,
+     *      White stones -INFLUENCE_SEED. Five dilations spread influence
+     *      into uncontested space; twenty-one erosions shrink it back so
+     *      only solidly-held area keeps a sign. Erosion may cross zero, so
+     *      stones deep in enemy area end with the enemy's sign. Neighbor
+     *      access is inlined because this function runs 26 sweeps over 361
+     *      points and per-point allocations dominate the gas cost otherwise.
+     */
+    function _influence(uint256[3] memory b) private pure returns (int256[361] memory) {
+        int256[361] memory cur;
+        int256[361] memory nxt;
+
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            uint8 s = _get(b, p);
+            if (s == BLACK) cur[p] = INFLUENCE_SEED;
+            else if (s == WHITE) cur[p] = -INFLUENCE_SEED;
+        }
+
+        for (uint256 it; it < DILATIONS; it++) {
+            for (uint256 p; p < BOARD_SIZE; p++) {
+                unchecked {
+                    int256 v = cur[p];
+                    uint256 pos;
+                    uint256 neg;
+                    int256 nv;
+                    uint256 x = p % WIDTH;
+                    if (x > 0) {
+                        nv = cur[p - 1];
+                        if (nv > 0) pos++;
+                        else if (nv < 0) neg++;
+                    }
+                    if (x + 1 < WIDTH) {
+                        nv = cur[p + 1];
+                        if (nv > 0) pos++;
+                        else if (nv < 0) neg++;
+                    }
+                    if (p >= WIDTH) {
+                        nv = cur[p - WIDTH];
+                        if (nv > 0) pos++;
+                        else if (nv < 0) neg++;
+                    }
+                    if (p + WIDTH < BOARD_SIZE) {
+                        nv = cur[p + WIDTH];
+                        if (nv > 0) pos++;
+                        else if (nv < 0) neg++;
+                    }
+                    if (v >= 0 && neg == 0) nxt[p] = v + int256(pos);
+                    else if (v <= 0 && pos == 0) nxt[p] = v - int256(neg);
+                    else nxt[p] = v;
+                }
+            }
+            (cur, nxt) = (nxt, cur);
+        }
+
+        for (uint256 it; it < EROSIONS; it++) {
+            for (uint256 p; p < BOARD_SIZE; p++) {
+                unchecked {
+                    int256 v = cur[p];
+                    if (v == 0) {
+                        nxt[p] = 0;
+                        continue;
+                    }
+                    uint256 cnt;
+                    uint256 x = p % WIDTH;
+                    if (v > 0) {
+                        if (x > 0 && cur[p - 1] <= 0) cnt++;
+                        if (x + 1 < WIDTH && cur[p + 1] <= 0) cnt++;
+                        if (p >= WIDTH && cur[p - WIDTH] <= 0) cnt++;
+                        if (p + WIDTH < BOARD_SIZE && cur[p + WIDTH] <= 0) {
+                            cnt++;
+                        }
+                        nxt[p] = v - int256(cnt);
+                    } else {
+                        if (x > 0 && cur[p - 1] >= 0) cnt++;
+                        if (x + 1 < WIDTH && cur[p + 1] >= 0) cnt++;
+                        if (p >= WIDTH && cur[p - WIDTH] >= 0) cnt++;
+                        if (p + WIDTH < BOARD_SIZE && cur[p + WIDTH] >= 0) {
+                            cnt++;
+                        }
+                        nxt[p] = v + int256(cnt);
+                    }
+                }
+            }
+            (cur, nxt) = (nxt, cur);
+        }
+
+        return cur;
+    }
+
+    /// @dev Clears every stone whose bit is set in `mask` from the board copy.
+    function _removeMasked(uint256[3] memory b, uint256[2] memory mask) private pure {
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            if ((mask[p >> 8] >> (p & 255)) & 1 == 1) {
+                _set(b, p, EMPTY);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Internal helpers
+    // ---------------------------------------------------------------------
+
+    /// @dev Reverts unless play is active and the caller is on move.
+    function _requireOnMove() private view {
+        if (phase != Phase.Playing) revert GameNotActive();
+        if (msg.sender != black && msg.sender != white) revert NotAPlayer();
+        if (msg.sender != turn) revert NotYourTurn();
+    }
+
+    /// @dev Up to four orthogonal neighbors of `pos`.
+    function _neighbors(uint256 pos) private pure returns (uint256[4] memory n, uint256 count) {
+        uint256 x = pos % WIDTH;
+        if (x > 0) n[count++] = pos - 1;
+        if (x + 1 < WIDTH) n[count++] = pos + 1;
+        if (pos >= WIDTH) n[count++] = pos - WIDTH;
+        if (pos + WIDTH < BOARD_SIZE) n[count++] = pos + WIDTH;
+    }
+
+    /// @dev Reads the 2-bit state of intersection `pos` from a packed board.
+    function _get(uint256[3] memory b, uint256 pos) private pure returns (uint8) {
+        return uint8((b[pos >> 7] >> ((pos & 127) << 1)) & 3);
+    }
+
+    /// @dev Writes the 2-bit state of intersection `pos` into a packed board.
+    function _set(uint256[3] memory b, uint256 pos, uint8 state) private pure {
+        uint256 word = pos >> 7;
+        uint256 shift = (pos & 127) << 1;
+        b[word] = (b[word] & ~(uint256(3) << shift)) | (uint256(state) << shift);
+    }
+
+    /// @dev Canonical hash of a whole-board position (for superko tracking).
+    function _hashBoard(uint256[3] memory b) private pure returns (bytes32) {
+        return keccak256(abi.encodePacked(b[0], b[1], b[2]));
+    }
+}
