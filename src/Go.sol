@@ -155,6 +155,16 @@ contract Go {
         Offer whiteOffer;
     }
 
+    /// @dev Return value of getScoringState()
+    struct ScoringState {
+        int256 blackX2;
+        int256 whiteX2;
+        bool[361] dead;
+        bool acceptedByBlack;
+        bool acceptedByWhite;
+        uint256 deadline;
+    }
+
     // ---------------------------------------------------------------------
     // Storage
     // ---------------------------------------------------------------------
@@ -518,6 +528,28 @@ contract Go {
         state.turnDeadline = turnDeadline;
         state.blackOffer = blackOffer;
         state.whiteOffer = whiteOffer;
+    }
+
+    /**
+     * @notice The scoring proposal for frontends: proposed scores in
+     *         half-points (komi included for White), stones marked dead
+     *         (indexed by y * 19 + x), acceptances and the deadline to dispute.
+     *         Only a live proposal while phase == Scoring. Before that, and
+     *         from a dispute on, every field is zero. A game that finishes
+     *         without a dispute keeps its last proposal, even when it ended
+     *         by resignation or agreement: read the outcome from result(),
+     *         blackScoreX2() and whiteScoreX2() instead.
+     */
+    function getScoringState() external view returns (ScoringState memory state) {
+        uint256[2] memory mask = deadMask;
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            state.dead[p] = (mask[p >> 8] >> (p & 255)) & 1 == 1;
+        }
+        state.blackX2 = proposedBlackScoreX2;
+        state.whiteX2 = proposedWhiteScoreX2;
+        state.acceptedByBlack = blackAccepted;
+        state.acceptedByWhite = whiteAccepted;
+        state.deadline = scoringDeadline;
     }
 
     // ---------------------------------------------------------------------
