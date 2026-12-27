@@ -17,6 +17,8 @@ abstract contract GoTestBase is Test {
     uint256 constant MOVE_TIME_LIMIT = 3 days;
     uint256 constant KOMI_X2 = 15;
 
+    /// @dev Just above the most expensive move found, of 2.3M gas
+    uint256 constant PLAY_GAS_CEILING = 2_500_000;
     /// @dev Just above the most expensive scoring pass found, of 5.0M gas
     uint256 constant SCORING_GAS_CEILING = 5_500_000;
 

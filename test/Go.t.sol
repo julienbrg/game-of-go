@@ -552,7 +552,7 @@ contract GoTest is Test {
 
     // ---- Test 15: move clock ----
     function test_MoveTimeLimitIsReadable() public {
-        assertEq(_deploy().moveTimeLimit(), MOVE_TIME_LIMIT, "limit given at deployment");
+        assertEq(_deploy().moveTimeLimit(), MOVE_TIME_LIMIT, "limit given at creation");
         assertEq(_deployWith(5 minutes, KOMI_X2).moveTimeLimit(), 5 minutes, "shortest limit");
         assertEq(_deployWith(30 days, KOMI_X2).moveTimeLimit(), 30 days, "longest limit");
     }
@@ -882,7 +882,7 @@ contract GoTest is Test {
         uint256[4] memory komis = [uint256(0), 13, 15, 100];
         for (uint256 i; i < komis.length; i++) {
             Go go = _deployWith(MOVE_TIME_LIMIT, komis[i]);
-            assertEq(go.komiX2(), komis[i], "komi given at deployment");
+            assertEq(go.komiX2(), komis[i], "komi given at creation");
             (int256 blackX2, int256 whiteX2) = go.currentScore();
             assertEq(blackX2, 0, "no komi for Black");
             assertEq(whiteX2, int256(komis[i]), "komi in the live score");
@@ -938,7 +938,7 @@ contract GoTest is Test {
     ///      drawn from left to right with X for a stone, and nothing elsewhere.
     function _assertHandicap(uint256 stones, string memory top, string memory middle, string memory bottom) internal {
         Go go = _deployWithHandicap(stones);
-        assertEq(go.handicap(), stones, "handicap given at deployment");
+        assertEq(go.handicap(), stones, "handicap given at creation");
 
         bytes[3] memory rows = [bytes(top), bytes(middle), bytes(bottom)];
         uint8[361] memory expected;
@@ -1060,7 +1060,7 @@ contract GoTest is Test {
     function test_GasSanity() public {
         uint256 gasBefore = gasleft();
         Go go = _deploy();
-        console2.log("deployment gas:", gasBefore - gasleft());
+        console2.log("gas to create a game:", gasBefore - gasleft());
 
         gasBefore = gasleft();
         _play(go, black, 9, 9);
