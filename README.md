@@ -11,7 +11,8 @@ Built with [Foundry](https://book.getfoundry.sh/).
 
 - Tromp-Taylor mechanics: Black moves first, alternating turns, suicide forbidden, positional superko.
 - Time limit per move, from 5 minutes to 30 days, set per game. Once it has elapsed, anyone can end the game in favor of the player who was waiting. A late move still counts until someone does.
-- Area scoring (Chinese-style) with 7.5 komi for White.
+- Area scoring (Chinese-style) with komi for White, from 0 to 50 points, set per game. Equal scores, possible with a whole-number komi, are a draw.
+- Optional handicap of 2 to 9 stones, set per game. Black's stones start on the traditional star points and White moves first. White gets no compensation other than the komi.
 - On game end, dead stones are proposed automatically (Bouzy influence analysis). Players can accept, let the scoring window elapse, or dispute once and settle it on the board.
 - Either player can offer to cancel the game or call it a draw, and the game ends if the opponent accepts. An offer can be withdrawn, and lapses on the next move, pass or dispute.
 
@@ -60,11 +61,13 @@ forge script script/Go.s.sol:DeployGo --rpc-url http://127.0.0.1:8545 --broadcas
 
 This is a public Anvil test key. Never use it on a live network.
 
-Players have 3 days per move by default. Set `MOVE_TIME_LIMIT`, in seconds, to change it. Black's clock starts at deployment.
+Players have 3 days per move by default. Set `MOVE_TIME_LIMIT`, in seconds, to change it. The clock of the player who moves first starts at deployment.
+
+Komi is 7.5 points by default. Set `KOMI_X2`, in half-points, to change it: `15` is 7.5 points. Set `HANDICAP` to a number of stones, from `2` to `9`, for a handicap game. Komi stays the same unless you change it too: `KOMI_X2=1`, half a point, is usual with a handicap.
 
 ## Play
 
-Black plays the 3-3 point (coordinates start at 0), using the address the deploy script printed:
+Without a handicap, Black moves first. Here Black plays the 3-3 point (coordinates start at 0), using the address the deploy script printed:
 
 ```shell
 cast send <GO_ADDRESS> "play(uint256,uint256)" 2 2 \
