@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reason a game ended, score or resignation: `endReason()`, also in `getGameState()` and the `GameEnded` event
 - Move clock: a time limit per move set at deployment, from 5 minutes to 30 days (3 days by default in the deployment script), `turnDeadline()`, the `TurnStarted` event, and `claimTimeout()` to end the game once the limit has elapsed
 - Cancel and draw by agreement: `makeOffer()`, `withdrawOffer()` and `acceptOffer()`, the `Draw` and `Canceled` results, the `Agreement` end reason, and the standing offers in `blackOffer()`, `whiteOffer()` and `getGameState()`
+- Scoring proposal in one call: `getScoringState()` returns the proposed scores, the stones marked dead, the acceptances and the deadline
 
 ### Changed
 
