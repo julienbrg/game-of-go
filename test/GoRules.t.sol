@@ -107,7 +107,7 @@ contract GoRulesTest is GoTestBase {
         Go go = _playCrowdedGame(1);
         (uint256[2] memory mask, uint256 blackArea, uint256 whiteArea) = new ReferenceScoring().verdict(_board(go));
         assertEq(go.proposedBlackScoreX2(), int256(blackArea * 2), "proposed black score");
-        assertEq(go.proposedWhiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "proposed white score");
+        assertEq(go.proposedWhiteScoreX2(), int256(whiteArea * 2 + go.komiX2()), "proposed white score");
 
         vm.prank(black);
         go.acceptScore();
@@ -116,7 +116,7 @@ contract GoRulesTest is GoTestBase {
 
         assertEq(uint256(go.phase()), uint256(Go.Phase.Finished));
         assertEq(go.blackScoreX2(), int256(blackArea * 2), "final black score");
-        assertEq(go.whiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "final white score");
+        assertEq(go.whiteScoreX2(), int256(whiteArea * 2 + go.komiX2()), "final white score");
         for (uint256 p; p < BOARD_SIZE; p++) {
             if ((mask[p >> 8] >> (p & 255)) & 1 == 1) {
                 assertEq(go.stateAt(p % WIDTH, p / WIDTH), EMPTY, "dead stone removed");
@@ -137,7 +137,7 @@ contract GoRulesTest is GoTestBase {
         assertEq(uint256(go.phase()), uint256(Go.Phase.Finished));
         assertEq(abi.encode(_board(go)), abi.encode(b), "no stone removed");
         assertEq(go.blackScoreX2(), int256(blackArea * 2), "final black score");
-        assertEq(go.whiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "final white score");
+        assertEq(go.whiteScoreX2(), int256(whiteArea * 2 + go.komiX2()), "final white score");
     }
 
     // ---- Invariants ----
@@ -209,7 +209,7 @@ contract GoRulesTest is GoTestBase {
 
     /// @dev Plays until the board is full but for eyes and both players pass.
     function _playCrowdedGame(uint256 seed) internal returns (Go go) {
-        go = new Go(black, white, MOVE_TIME_LIMIT);
+        go = _newGame();
         _playUntilFull(go, seed);
         assertEq(uint256(go.phase()), uint256(Go.Phase.Scoring));
 

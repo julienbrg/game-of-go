@@ -26,7 +26,7 @@ pragma solidity ^0.8.39;
  *           5/21 dilation-erosion influence): chains sitting in opponent
  *           influence are marked dead. It removes them and computes an area
  *           score (stones + empty regions bordered exclusively by one color)
- *           with 7.5 komi for White.
+ *           plus komi for White, set per game. Equal scores are a draw.
  *         - Either player may ACCEPT the verdict; both acceptances finalize
  *           immediately. If neither disputes within SCORING_WINDOW, anyone
  *           may finalize the verdict.
@@ -70,8 +70,8 @@ contract Go {
     uint256 public constant WIDTH = 19;
     /// @notice Total number of intersections
     uint256 public constant BOARD_SIZE = WIDTH * WIDTH; // 361
-    /// @notice Komi awarded to White, in half-points (15 = 7.5 points)
-    uint256 public constant KOMI_X2 = 15;
+    /// @notice Highest komi a game can be created with, in half-points (50 points)
+    uint256 public constant MAX_KOMI_X2 = 100;
     /// @notice Time players have to accept or dispute the automatic verdict
     uint256 public constant SCORING_WINDOW = 24 hours;
     /// @notice Shortest time limit per move a game can be created with
@@ -137,6 +137,12 @@ contract Go {
         Ko
     }
 
+    /// @dev Settings of a game: time limit per move in seconds, komi in half-points
+    struct Options {
+        uint256 moveTimeLimit;
+        uint256 komiX2;
+    }
+
     /// @dev Return value of getGameState()
     struct GameState {
         uint8[361] cells;
@@ -175,6 +181,8 @@ contract Go {
     address public immutable white;
     /// @notice Time a player has to play or pass, in seconds
     uint256 public immutable moveTimeLimit;
+    /// @notice Komi awarded to White, in half-points (15 = 7.5 points)
+    uint256 public immutable komiX2;
 
     /// @dev Packed board: 2 bits per intersection, 128 intersections per word
     uint256[3] private board;
@@ -248,17 +256,19 @@ contract Go {
     // Constructor
     // ---------------------------------------------------------------------
 
-    constructor(address _black, address _white, uint256 _moveTimeLimit) {
+    constructor(address _black, address _white, Options memory options) {
         require(_black != address(0) && _white != address(0), "zero address");
         require(_black != _white, "players must differ");
         require(
-            _moveTimeLimit >= MIN_MOVE_TIME_LIMIT && _moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
+            options.moveTimeLimit >= MIN_MOVE_TIME_LIMIT && options.moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
             "move time limit out of range"
         );
+        require(options.komiX2 <= MAX_KOMI_X2, "komi out of range");
 
         black = _black;
         white = _white;
-        moveTimeLimit = _moveTimeLimit;
+        moveTimeLimit = options.moveTimeLimit;
+        komiX2 = options.komiX2;
 
         // Register the empty board so no move may ever recreate it.
         seenPositions[_hashBoard([uint256(0), uint256(0), uint256(0)])] = true;
@@ -504,7 +514,7 @@ contract Go {
     function currentScore() external view returns (int256 blackX2, int256 whiteX2) {
         uint256[3] memory b = board;
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
-        return (int256(blackArea * 2), int256(whiteArea * 2 + KOMI_X2));
+        return (int256(blackArea * 2), int256(whiteArea * 2 + komiX2));
     }
 
     /**
@@ -666,7 +676,7 @@ contract Go {
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
 
         proposedBlackScoreX2 = int256(blackArea * 2);
-        proposedWhiteScoreX2 = int256(whiteArea * 2 + KOMI_X2);
+        proposedWhiteScoreX2 = int256(whiteArea * 2 + komiX2);
 
         emit ScoreProposed(proposedBlackScoreX2, proposedWhiteScoreX2, removedCount, scoringDeadline);
     }
@@ -688,7 +698,7 @@ contract Go {
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
 
         blackScoreX2 = int256(blackArea * 2);
-        whiteScoreX2 = int256(whiteArea * 2 + KOMI_X2);
+        whiteScoreX2 = int256(whiteArea * 2 + komiX2);
         _endGame(blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins, EndReason.Score);
     }
 

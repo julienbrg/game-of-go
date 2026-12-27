@@ -6,6 +6,7 @@ import {Go} from "../src/Go.sol";
 
 contract GoTest is Test {
     uint256 constant MOVE_TIME_LIMIT = 3 days;
+    uint256 constant KOMI_X2 = 15;
 
     address black;
     address white;
@@ -18,7 +19,11 @@ contract GoTest is Test {
     }
 
     function _deploy() internal returns (Go) {
-        return new Go(black, white, MOVE_TIME_LIMIT);
+        return _deployWith(MOVE_TIME_LIMIT, KOMI_X2);
+    }
+
+    function _deployWith(uint256 moveTimeLimit, uint256 komiX2) internal returns (Go) {
+        return new Go(black, white, Go.Options({moveTimeLimit: moveTimeLimit, komiX2: komiX2}));
     }
 
     function _play(Go go, address player, uint256 x, uint256 y) internal {
@@ -516,16 +521,16 @@ contract GoTest is Test {
     // ---- Test 15: move clock ----
     function test_MoveTimeLimitIsReadable() public {
         assertEq(_deploy().moveTimeLimit(), MOVE_TIME_LIMIT, "limit given at deployment");
-        assertEq(new Go(black, white, 5 minutes).moveTimeLimit(), 5 minutes, "shortest limit");
-        assertEq(new Go(black, white, 30 days).moveTimeLimit(), 30 days, "longest limit");
+        assertEq(_deployWith(5 minutes, KOMI_X2).moveTimeLimit(), 5 minutes, "shortest limit");
+        assertEq(_deployWith(30 days, KOMI_X2).moveTimeLimit(), 30 days, "longest limit");
     }
 
     function test_MoveTimeLimitOutOfRange() public {
         vm.expectRevert("move time limit out of range");
-        new Go(black, white, 5 minutes - 1);
+        _deployWith(5 minutes - 1, KOMI_X2);
 
         vm.expectRevert("move time limit out of range");
-        new Go(black, white, 30 days + 1);
+        _deployWith(30 days + 1, KOMI_X2);
     }
 
     function _expectTurnStarted(Go go, address player) internal {
