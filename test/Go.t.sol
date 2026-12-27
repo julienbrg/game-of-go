@@ -434,6 +434,50 @@ contract GoTest is Test {
         new Go(black, white, 30 days + 1);
     }
 
+    function _expectTurnStarted(Go go, address player) internal {
+        vm.expectEmit(address(go));
+        emit Go.TurnStarted(player, block.timestamp + MOVE_TIME_LIMIT);
+    }
+
+    function _assertClock(Go go, uint256 deadline) internal view {
+        assertEq(go.turnDeadline(), deadline, "turn deadline");
+        assertEq(go.getGameState().turnDeadline, deadline, "turn deadline in game state");
+    }
+
+    function test_ClockStartsAtDeploymentAndRestartsEachTurn() public {
+        vm.expectEmit(vm.computeCreateAddress(address(this), vm.getNonce(address(this))));
+        emit Go.TurnStarted(black, block.timestamp + MOVE_TIME_LIMIT);
+        Go go = _deploy();
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+
+        skip(1 hours);
+        _expectTurnStarted(go, white);
+        _play(go, black, 3, 3);
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+
+        skip(1 hours);
+        _expectTurnStarted(go, black);
+        _pass(go, white);
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+    }
+
+    function test_ClockStopsDuringScoringAndRestartsOnDispute() public {
+        Go go = _deploy();
+        _pass(go, black);
+        _pass(go, white);
+        _assertClock(go, 0);
+
+        skip(1 hours);
+        _expectTurnStarted(go, white);
+        vm.prank(white);
+        go.disputeScore();
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+
+        _pass(go, white);
+        _pass(go, black);
+        _assertClock(go, 0);
+    }
+
     // ---- Gas sanity ----
     function test_GasSanity() public {
         uint256 gasBefore = gasleft();

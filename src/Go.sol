@@ -133,6 +133,7 @@ contract Go {
         bool wasDisputed;
         uint256 deadline;
         EndReason reason;
+        uint256 turnDeadline;
     }
 
     // ---------------------------------------------------------------------
@@ -159,6 +160,8 @@ contract Go {
     EndReason public endReason;
     /// @notice True once a scoring verdict has been disputed (once per game)
     bool public disputed;
+    /// @notice Time the player to move has to act by (0 unless phase == Playing)
+    uint40 public turnDeadline;
 
     /// @notice Total moves made (plays and passes)
     uint256 public moveCount;
@@ -195,6 +198,7 @@ contract Go {
     // ---------------------------------------------------------------------
 
     event GameStarted(address indexed black, address indexed white);
+    event TurnStarted(address indexed player, uint256 deadline);
     event Move(address indexed player, uint256 x, uint256 y, uint256 moveNumber);
     event Pass(address indexed player, uint256 moveNumber);
     event Capture(address indexed player, uint256 count);
@@ -219,12 +223,12 @@ contract Go {
         black = _black;
         white = _white;
         moveTimeLimit = _moveTimeLimit;
-        turn = _black; // Black plays first
 
         // Register the empty board so no move may ever recreate it.
         seenPositions[_hashBoard([uint256(0), uint256(0), uint256(0)])] = true;
 
         emit GameStarted(_black, _white);
+        _startTurn(_black); // Black plays first
     }
 
     // ---------------------------------------------------------------------
@@ -261,9 +265,8 @@ contract Go {
 
         lastMoveWasPass = false;
         moveCount++;
-        turn = msg.sender == black ? white : black;
-
         emit Move(msg.sender, x, y, moveCount);
+        _startTurn(msg.sender == black ? white : black);
     }
 
     /**
@@ -286,7 +289,7 @@ contract Go {
             }
         } else {
             lastMoveWasPass = true;
-            turn = msg.sender == black ? white : black;
+            _startTurn(msg.sender == black ? white : black);
         }
     }
 
@@ -336,7 +339,7 @@ contract Go {
 
     /**
      * @notice Reject the proposed verdict and resume play, with the disputer
-     *         to move. Only one dispute is possible per game: when the game
+     *         to move and a new move clock. Only one dispute is possible per game: when the game
      *         next ends by two passes it is scored exactly as the board
      *         stands, so contested stones must actually be captured.
      */
@@ -353,9 +356,9 @@ contract Go {
         delete deadMask;
         lastMoveWasPass = false;
         phase = Phase.Playing;
-        turn = msg.sender;
 
         emit ScoreDisputed(msg.sender);
+        _startTurn(msg.sender);
     }
 
     // ---------------------------------------------------------------------
@@ -430,6 +433,7 @@ contract Go {
         state.wasDisputed = disputed;
         state.deadline = scoringDeadline;
         state.reason = endReason;
+        state.turnDeadline = turnDeadline;
     }
 
     // ---------------------------------------------------------------------
@@ -534,6 +538,7 @@ contract Go {
     /// @dev Enters the Scoring phase with an automatic dead-stone verdict.
     function _proposeScore() private {
         phase = Phase.Scoring;
+        turnDeadline = 0;
         scoringDeadline = block.timestamp + SCORING_WINDOW;
 
         uint256[3] memory b = board;
@@ -573,6 +578,7 @@ contract Go {
     /// @dev Records the outcome. Final scores must already be set.
     function _endGame(Result outcome, EndReason reason) private {
         phase = Phase.Finished;
+        turnDeadline = 0;
         result = outcome;
         endReason = reason;
 
@@ -900,6 +906,14 @@ contract Go {
     // ---------------------------------------------------------------------
     // Internal helpers
     // ---------------------------------------------------------------------
+
+    /// @dev Puts `player` on move and starts their clock.
+    function _startTurn(address player) private {
+        uint256 deadline = block.timestamp + moveTimeLimit;
+        turn = player;
+        turnDeadline = uint40(deadline);
+        emit TurnStarted(player, deadline);
+    }
 
     /// @dev Reverts unless play is active and the caller is on move.
     function _requireOnMove() private view {
