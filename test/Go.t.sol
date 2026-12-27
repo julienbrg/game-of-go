@@ -226,6 +226,31 @@ contract GoTest is Test {
         assertEq(go.whiteScoreX2(), 33, "as-is white score 33");
     }
 
+    // ---- Test 8b: dispute clears the rejected verdict ----
+    function test_DisputeClearsRejectedVerdict() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        assertTrue(go.proposedDead(1, 1), "dead stone proposed before dispute");
+        assertGt(go.scoringDeadline(), 0, "deadline set before dispute");
+
+        vm.prank(black);
+        go.disputeScore();
+
+        for (uint256 y; y < 19; y++) {
+            for (uint256 x; x < 19; x++) {
+                assertFalse(go.proposedDead(x, y), "dead mask cleared");
+            }
+        }
+        assertEq(go.proposedBlackScoreX2(), 0, "proposed black score cleared");
+        assertEq(go.proposedWhiteScoreX2(), 0, "proposed white score cleared");
+        assertEq(go.scoringDeadline(), 0, "deadline cleared");
+        (,,,,,,,,, uint256 deadline) = go.getGameState();
+        assertEq(deadline, 0, "game state deadline cleared");
+        assertEq(go.stateAt(1, 1), 2, "disputed stone still on the board");
+    }
+
     // ---- Test 9: timeout finalization by anyone ----
     function test_TimeoutFinalizationByAnyone() public {
         Go go = _deploy();

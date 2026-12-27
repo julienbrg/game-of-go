@@ -316,6 +316,10 @@ contract Go {
         disputed = true;
         blackAccepted = false;
         whiteAccepted = false;
+        proposedBlackScoreX2 = 0;
+        proposedWhiteScoreX2 = 0;
+        scoringDeadline = 0;
+        delete deadMask;
         lastMoveWasPass = false;
         phase = Phase.Playing;
         turn = msg.sender;
