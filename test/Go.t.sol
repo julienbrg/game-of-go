@@ -7,6 +7,7 @@ import {Go} from "../src/Go.sol";
 contract GoTest is Test {
     uint256 constant MOVE_TIME_LIMIT = 3 days;
     uint256 constant KOMI_X2 = 15;
+    uint256 constant SEEN_POSITIONS_SLOT = 16;
 
     address black;
     address white;
@@ -23,7 +24,11 @@ contract GoTest is Test {
     }
 
     function _deployWith(uint256 moveTimeLimit, uint256 komiX2) internal returns (Go) {
-        return new Go(black, white, Go.Options({moveTimeLimit: moveTimeLimit, komiX2: komiX2}));
+        return new Go(black, white, Go.Options({moveTimeLimit: moveTimeLimit, komiX2: komiX2, handicap: 0}));
+    }
+
+    function _deployWithHandicap(uint256 handicap) internal returns (Go) {
+        return new Go(black, white, Go.Options({moveTimeLimit: MOVE_TIME_LIMIT, komiX2: KOMI_X2, handicap: handicap}));
     }
 
     function _play(Go go, address player, uint256 x, uint256 y) internal {
@@ -901,6 +906,101 @@ contract GoTest is Test {
         _expectGameEnded(go, Go.Result.Draw, Go.EndReason.Score, 2, 2);
         _pass(go, white);
         _assertEnded(go, Go.Result.Draw, Go.EndReason.Score);
+    }
+
+    // ---- Test 18: handicap ----
+
+    /// @dev Checks the whole board: the top, middle and bottom star points, each
+    ///      drawn from left to right with X for a stone, and nothing elsewhere.
+    function _assertHandicap(uint256 stones, string memory top, string memory middle, string memory bottom) internal {
+        Go go = _deployWithHandicap(stones);
+        assertEq(go.handicap(), stones, "handicap given at deployment");
+
+        bytes[3] memory rows = [bytes(top), bytes(middle), bytes(bottom)];
+        uint8[361] memory expected;
+        uint256 count;
+        for (uint256 i; i < 9; i++) {
+            if (rows[i / 3][i % 3] == "X") {
+                expected[(3 + 6 * (i / 3)) * 19 + 3 + 6 * (i % 3)] = 1;
+                count++;
+            }
+        }
+        assertEq(count, stones, "stones drawn");
+        assertEq(abi.encode(go.getBoard()), abi.encode(expected), "handicap placement");
+    }
+
+    function test_HandicapPlacement() public {
+        _assertHandicap(0, "...", "...", "...");
+        _assertHandicap(2, "..X", "...", "X..");
+        _assertHandicap(3, "..X", "...", "X.X");
+        _assertHandicap(4, "X.X", "...", "X.X");
+        _assertHandicap(5, "X.X", ".X.", "X.X");
+        _assertHandicap(6, "X.X", "X.X", "X.X");
+        _assertHandicap(7, "X.X", "XXX", "X.X");
+        _assertHandicap(8, "XXX", "X.X", "XXX");
+        _assertHandicap(9, "XXX", "XXX", "XXX");
+    }
+
+    function test_HandicapOutOfRange() public {
+        uint256[3] memory invalid = [uint256(1), 10, type(uint256).max];
+        for (uint256 i; i < invalid.length; i++) {
+            vm.expectRevert("handicap out of range");
+            _deployWithHandicap(invalid[i]);
+        }
+    }
+
+    function test_WhiteMovesFirstInAHandicapGame() public {
+        vm.expectEmit(vm.computeCreateAddress(address(this), vm.getNonce(address(this))));
+        emit Go.TurnStarted(white, block.timestamp + MOVE_TIME_LIMIT);
+        Go go = _deployWithHandicap(2);
+        assertEq(go.turn(), white, "White to move");
+        assertEq(go.moveCount(), 0, "handicap stones are not moves");
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+
+        vm.prank(black);
+        vm.expectRevert(Go.NotYourTurn.selector);
+        go.play(9, 9);
+
+        vm.prank(white);
+        vm.expectRevert(Go.Occupied.selector);
+        go.play(15, 3);
+
+        _play(go, white, 9, 9);
+        assertEq(go.stateAt(9, 9), 2, "white stone");
+        assertEq(go.turn(), black, "then Black");
+    }
+
+    function test_BlackWinsIfWhiteNeverStartsAHandicapGame() public {
+        Go go = _deployWithHandicap(9);
+        vm.warp(go.turnDeadline() + 1);
+        go.claimTimeout();
+        _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout);
+    }
+
+    function test_HandicapStonesScoreWithoutCompensation() public {
+        Go go = _deployWithHandicap(4);
+        _pass(go, white);
+        _pass(go, black);
+        assertEq(go.proposedBlackScoreX2(), 361 * 2, "the whole board is Black's");
+        assertEq(go.proposedWhiteScoreX2(), int256(KOMI_X2), "komi only");
+    }
+
+    // No short line of play leads back to the starting position, so this reads
+    // its entry in seenPositions, the mapping in the last storage slot.
+    function test_StartingPositionIsRegisteredForSuperko() public {
+        uint256[3] memory handicaps = [uint256(0), 2, 9];
+        for (uint256 i; i < handicaps.length; i++) {
+            Go go = _deployWithHandicap(handicaps[i]);
+            bytes32 position = keccak256(
+                abi.encodePacked(
+                    vm.load(address(go), bytes32(0)),
+                    vm.load(address(go), bytes32(uint256(1))),
+                    vm.load(address(go), bytes32(uint256(2)))
+                )
+            );
+            bytes32 slot = keccak256(abi.encode(position, SEEN_POSITIONS_SLOT));
+            assertEq(uint256(vm.load(address(go), slot)), 1, "starting position seen");
+        }
     }
 
     // ---- Gas sanity ----

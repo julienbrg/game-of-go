@@ -27,7 +27,7 @@ abstract contract GoTestBase is Test {
     address white = makeAddr("white");
 
     function _newGame() internal returns (Go) {
-        return new Go(black, white, Go.Options({moveTimeLimit: MOVE_TIME_LIMIT, komiX2: KOMI_X2}));
+        return new Go(black, white, Go.Options({moveTimeLimit: MOVE_TIME_LIMIT, komiX2: KOMI_X2, handicap: 0}));
     }
 
     /// @dev A new game whose board, in storage slots 0 to 2, is set to `b`.
