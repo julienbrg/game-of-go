@@ -7,6 +7,11 @@ Built with [Foundry](https://book.getfoundry.sh/).
 - Live demo: https://go-onchain.netlify.app/
 - UI repo: https://github.com/julienbrg/go-onchain
 
+## Docs
+
+- [Get started](docs/get-started.md): play a full game on a local node, from deploying the factory to the final score
+- [Rules](docs/rules.md): the rules in detail, as the contract enforces them
+
 ## Rules
 
 Based on the [Tromp-Taylor rules](https://tromp.github.io/go.html), with [differences](#differences-from-tromp-taylor):
