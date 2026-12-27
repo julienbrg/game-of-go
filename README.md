@@ -72,7 +72,7 @@ cast send <FACTORY_ADDRESS> "openGame(address,bool,(uint256,uint256,uint256))" \
 
 Komi stays the same with a handicap unless you change it too: `1`, half a point, is usual.
 
-Games are numbered from 0, and the `GameOpened` event has the id of yours. An open game doesn't expire: `withdrawGame(uint256)` takes it back, as long as nobody has joined it.
+Games are numbered from 0, and the `GameOpened` event has the id of yours. An open game doesn't expire, and your clock may start as soon as someone joins, even if you are away. `withdrawGame(uint256)` takes it back, as long as nobody has joined it.
 
 The opponent joins the game by its id. This starts the game, and the clock of the player who moves first:
 
