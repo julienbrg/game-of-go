@@ -672,6 +672,19 @@ contract GoTest is Test {
         go.finalizeScore();
     }
 
+    function test_LateAcceptanceCountsUntilTheGameIsEnded() public {
+        Go go = _deploy();
+        _offer(go, white, Go.Offer.Draw);
+        vm.warp(go.turnDeadline() + 1);
+        _acceptOffer(go, black, Go.Offer.Draw, Go.Result.Draw);
+
+        Go go2 = _deploy();
+        _offer(go2, white, Go.Offer.Draw);
+        vm.warp(go2.turnDeadline() + 1);
+        go2.claimTimeout();
+        _expectAcceptReverts(go2, black, Go.Offer.Draw, Go.GameNotActive.selector);
+    }
+
     function test_OnlyTheOpponentAccepts() public {
         Go go = _deploy();
         _offer(go, black, Go.Offer.Draw);

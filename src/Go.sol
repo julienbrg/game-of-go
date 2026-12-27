@@ -375,6 +375,8 @@ contract Go {
      * @notice Accept the opponent's standing offer, which ends the game
      *         without a winner. Reverts unless the offer is of the given kind,
      *         so that it can't be swapped for another before being accepted.
+     *         Like a late move, an acceptance past the turn or scoring deadline
+     *         still counts until someone ends the game.
      */
     function acceptOffer(Offer kind) external {
         _requirePlayerInGame();
