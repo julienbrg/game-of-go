@@ -34,6 +34,19 @@ contract GoTest is Test {
         go.acceptScore();
     }
 
+    function _expectGameEnded(Go go, Go.Result result, Go.EndReason reason, int256 blackX2, int256 whiteX2) internal {
+        vm.expectEmit(address(go));
+        emit Go.GameEnded(result, reason, blackX2, whiteX2);
+    }
+
+    function _assertEnded(Go go, Go.Result result, Go.EndReason reason) internal view {
+        Go.GameState memory state = go.getGameState();
+        assertEq(uint256(state.currentPhase), uint256(Go.Phase.Finished), "game finished");
+        assertEq(uint256(state.finalResult), uint256(result), "result in game state");
+        assertEq(uint256(state.reason), uint256(reason), "end reason in game state");
+        assertEq(uint256(go.endReason()), uint256(reason), "end reason");
+    }
+
     // Shared endgame position:
     //   Black seals the top-left 2x2 pocket: (2,0)(2,1)(2,2)(1,2)(0,2), plus (9,9)
     //   White seals the bottom-right 2x2 pocket: (16,18)(16,17)(16,16)(17,16)(18,16)
@@ -323,6 +336,65 @@ contract GoTest is Test {
         go2.resign();
         assertEq(uint256(go2.phase()), 2, "resignation during Scoring allowed");
         assertEq(uint256(go2.result()), 1, "resignation during Scoring allowed");
+    }
+
+    // ---- Test 13b: the reason the game ended ----
+    function test_EndReasonScoreOnMutualAcceptance() public {
+        Go go = _deploy();
+        assertEq(uint256(go.endReason()), uint256(Go.EndReason.None), "no reason while playing");
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        assertEq(uint256(go.getGameState().reason), uint256(Go.EndReason.None), "no reason while scoring");
+
+        _accept(go, black);
+        _expectGameEnded(go, Go.Result.WhiteWins, Go.EndReason.Score, 20, 33);
+        _accept(go, white);
+        _assertEnded(go, Go.Result.WhiteWins, Go.EndReason.Score);
+    }
+
+    function test_EndReasonScoreAfterScoringWindow() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        vm.warp(go.scoringDeadline() + 1);
+
+        _expectGameEnded(go, Go.Result.WhiteWins, Go.EndReason.Score, 20, 33);
+        go.finalizeScore();
+        _assertEnded(go, Go.Result.WhiteWins, Go.EndReason.Score);
+    }
+
+    function test_EndReasonScoreAfterDispute() public {
+        Go go = _deploy();
+        _play(go, black, 10, 10);
+        _pass(go, white);
+        _pass(go, black);
+        vm.prank(white);
+        go.disputeScore();
+        _pass(go, white);
+
+        _expectGameEnded(go, Go.Result.BlackWins, Go.EndReason.Score, 722, 15);
+        _pass(go, black);
+        _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Score);
+    }
+
+    function test_EndReasonResignation() public {
+        Go go = _deploy();
+        _expectGameEnded(go, Go.Result.WhiteWins, Go.EndReason.Resignation, 0, 0);
+        vm.prank(black);
+        go.resign();
+        _assertEnded(go, Go.Result.WhiteWins, Go.EndReason.Resignation);
+    }
+
+    function test_EndReasonResignationDuringScoring() public {
+        Go go = _deploy();
+        _pass(go, black);
+        _pass(go, white);
+        _expectGameEnded(go, Go.Result.BlackWins, Go.EndReason.Resignation, 0, 0);
+        vm.prank(white);
+        go.resign();
+        _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Resignation);
     }
 
     // ---- Test 14: multi-stone group capture ----
