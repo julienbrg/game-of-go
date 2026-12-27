@@ -1,6 +1,6 @@
 # Game of Go
 
-A complete, rules-enforcing implementation of the game of Go (19×19) in a single Solidity contract. Every rule is enforced onchain: legal move validation, captures, ko, end of game, dead-stone determination, and scoring.
+A complete, rules-enforcing implementation of the game of Go (19×19) in a single Solidity contract, with a factory to open, join and list games. Every rule is enforced onchain: legal move validation, captures, ko, end of game, dead-stone determination, and scoring.
 
 Built with [Foundry](https://book.getfoundry.sh/).
 
@@ -42,7 +42,7 @@ forge fmt
 
 ## Deploy
 
-Each game is its own deployment, for two player addresses.
+One `GoFactory` serves every game. It deploys the `Go` contract once, and each game is a [minimal proxy](https://eips.ethereum.org/EIPS/eip-1167) to it, created when the opponent joins.
 
 Start a local node:
 
@@ -50,24 +50,51 @@ Start a local node:
 anvil
 ```
 
-In another shell, deploy with two of Anvil's default accounts:
+In another shell, deploy the factory with Anvil's first default account:
 
 ```shell
-BLACK_ADDRESS=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
-WHITE_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8 \
-forge script script/Go.s.sol:DeployGo --rpc-url http://127.0.0.1:8545 --broadcast \
+forge script script/Go.s.sol:DeployGoFactory --rpc-url http://127.0.0.1:8545 --broadcast \
   --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 ```
 
 This is a public Anvil test key. Never use it on a live network.
 
-Players have 3 days per move by default. Set `MOVE_TIME_LIMIT`, in seconds, to change it. The clock of the player who moves first starts at deployment.
+## Open and join a game
 
-Komi is 7.5 points by default. Set `KOMI_X2`, in half-points, to change it: `15` is 7.5 points. Set `HANDICAP` to a number of stones, from `2` to `9`, for a handicap game. Komi stays the same unless you change it too: `KOMI_X2=1`, half a point, is usual with a handicap.
+Open a game for a given opponent, here Anvil's second account, or for anyone with the zero address. `true` means you play Black. The options are the time limit per move in seconds (`259200` is 3 days), the komi in half-points (`15` is 7.5 points) and the handicap (`0`, or `2` to `9` stones):
+
+```shell
+cast send <FACTORY_ADDRESS> "openGame(address,bool,(uint256,uint256,uint256))" \
+  0x70997970C51812dc3A010C7d01b50e0d17dc79C8 true "(259200,15,0)" \
+  --rpc-url http://127.0.0.1:8545 \
+  --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+```
+
+Komi stays the same with a handicap unless you change it too: `1`, half a point, is usual.
+
+Games are numbered from 0, and the `GameOpened` event has the id of yours. An open game doesn't expire: `withdrawGame(uint256)` takes it back, as long as nobody has joined it.
+
+The opponent joins the game by its id. This starts the game, and the clock of the player who moves first:
+
+```shell
+cast send <FACTORY_ADDRESS> "joinGame(uint256)" 0 \
+  --rpc-url http://127.0.0.1:8545 \
+  --private-key 0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d
+```
+
+Read the game. The last value is the address of its `Go` contract:
+
+```shell
+cast call <FACTORY_ADDRESS> \
+  "getGame(uint256)((address,uint32,uint8,uint8,bool,uint8,address,address))" 0 \
+  --rpc-url http://127.0.0.1:8545
+```
+
+`getGames(offset, limit)` lists all games, open, started or withdrawn, and `getGamesOf(player, offset, limit)` those a player opened or joined. A game opened for you is not in your list until you join it: look for `GameOpened` events with your address as the opponent.
 
 ## Play
 
-Without a handicap, Black moves first. Here Black plays the 3-3 point (coordinates start at 0), using the address the deploy script printed:
+Without a handicap, Black moves first. Here Black plays the 3-3 point (coordinates start at 0), using the address of the game:
 
 ```shell
 cast send <GO_ADDRESS> "play(uint256,uint256)" 2 2 \
