@@ -140,6 +140,71 @@ contract GoRulesTest is GoTestBase {
         assertEq(go.whiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "final white score");
     }
 
+    // ---- Invariants ----
+
+    function testFuzz_NoGroupWithoutLibertiesAfterAMove(uint256 seed, uint256 density) public {
+        Go go = _gameWith(_soundBoard(seed, bound(density, 0, 95)));
+        for (uint256 i; i < 20; i++) {
+            uint256 p = uint256(keccak256(abi.encode(seed, "move", i))) % BOARD_SIZE;
+            (bool played,) = _tryPlay(go, p);
+            if (played) _assertAllGroupsHaveLiberties(_board(go));
+            else _pass(go);
+            if (go.phase() != Go.Phase.Playing) break;
+        }
+    }
+
+    // Points next to the last move are where kos and suicides happen.
+    function testFuzz_IsLegalMoveAgreesWithPlay(uint256 seed, uint256 density) public {
+        Go go = _gameWith(_soundBoard(seed, bound(density, 0, 95)));
+        for (uint256 i; i < 20; i++) {
+            uint256 p = uint256(keccak256(abi.encode(seed, "move", i))) % BOARD_SIZE;
+            _assertLegalityAgrees(go, p % WIDTH, p / WIDTH);
+            (bool played,) = _tryPlay(go, p);
+            if (!played) continue;
+            _assertLegalityAgrees(go, p % WIDTH, p / WIDTH);
+            if (p % WIDTH > 0) _assertLegalityAgrees(go, p % WIDTH - 1, p / WIDTH);
+            if (p >= WIDTH) _assertLegalityAgrees(go, p % WIDTH, p / WIDTH - 1);
+            _assertLegalityAgrees(go, p % WIDTH + 1, p / WIDTH);
+            _assertLegalityAgrees(go, p % WIDTH, p / WIDTH + 1);
+        }
+    }
+
+    function testFuzz_IsLegalMoveAgreesWithPlayOffBoard(uint256 x, uint256 y) public {
+        Go go = _gameWith(_soundBoard(x ^ y, 50));
+        _assertLegalityAgrees(go, x, y);
+        _assertLegalityAgrees(go, x, y % WIDTH);
+        _assertLegalityAgrees(go, x % WIDTH, y);
+    }
+
+    function test_IsLegalMoveAgreesWithPlayOnKo() public {
+        string[19] memory rows;
+        rows[0] = ".XO................";
+        rows[1] = "X..O...............";
+        rows[2] = ".XO................";
+        Go go = _gameWith(_parse(_repeatFrom(rows, 3, "...................")));
+
+        _pass(go);
+        _play(go, 1, 1);
+        _play(go, 2, 1);
+        assertEq(go.capturedByBlack(), 1, "ko taken");
+
+        vm.prank(white);
+        vm.expectRevert(Go.KoViolation.selector);
+        go.play(1, 1);
+        assertFalse(go.isLegalMove(1, 1), "retaking the ko at once");
+    }
+
+    function test_IsLegalMoveAgreesWithPlayOutsideOfPlay() public {
+        Go go = _gameWith(_sekiWithoutEyes());
+        _pass(go);
+        _pass(go);
+        _assertLegalityAgrees(go, 10, 10);
+
+        vm.prank(black);
+        go.resign();
+        _assertLegalityAgrees(go, 10, 10);
+    }
+
     // ---- Helpers ----
 
     /// @dev Plays until the board is full but for eyes and both players pass.
@@ -182,6 +247,25 @@ contract GoRulesTest is GoTestBase {
         for (uint256 p; p < BOARD_SIZE; p++) {
             if (reached[p] == BLACK) blackArea++;
             else if (reached[p] == WHITE) whiteArea++;
+        }
+    }
+
+    /// @dev Checks isLegalMove() against play(), then undoes the move.
+    function _assertLegalityAgrees(Go go, uint256 x, uint256 y) internal {
+        bool legal = go.isLegalMove(x, y);
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(go.turn());
+        (bool played,) = address(go).call(abi.encodeCall(go.play, (x, y)));
+        vm.revertToStateAndDelete(snapshot);
+        assertEq(legal, played, "isLegalMove agrees with play");
+    }
+
+    /// @dev Random stones, without the groups that have no liberties.
+    function _soundBoard(uint256 seed, uint256 density) internal pure returns (uint256[3] memory b) {
+        b = _scattered(seed, density);
+        bool[361] memory alive = _withLiberties(b);
+        for (uint256 p; p < BOARD_SIZE; p++) {
+            if (!alive[p]) _put(b, p, EMPTY);
         }
     }
 
