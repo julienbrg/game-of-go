@@ -1,0 +1,18 @@
+# Changelog
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- `Go` contract enforcing the full rules on a 19x19 board: captures, positional superko, end of game, dead-stone determination and scoring
+- Foundry tests, deployment script and CI
+
+### Changed
+
+- Move the project from Hardhat to Foundry, with solc pinned to 0.8.39
+
+### Removed
+
+- Previous `Go` contract, `GoFactory` and their recorded Sepolia deployments

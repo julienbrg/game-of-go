@@ -1,56 +1,72 @@
 # Game of Go
 
-Solidity implementation of the Game of Go.
+A complete, rules-enforcing implementation of the game of Go (19×19) in a single Solidity contract. Every rule is enforced onchain: legal move validation, captures, ko, end of game, dead-stone determination, and scoring.
+
+Built with [Foundry](https://book.getfoundry.sh/).
 
 - Live demo: https://go-onchain.netlify.app/
 - UI repo: https://github.com/julienbrg/go-onchain
 
-## Supported networks
+## Rules
 
-- [Sepolia Testnet](https://chainlist.org/chain/11155111) ([docs](https://ethereum.org/nb/developers/docs/networks/#sepolia))
-- [Mantle Sepolia](https://docs.mantle.xyz/network/networks/testnet) ([docs](https://docs.mantle.xyz/network/networks/testnet))
+- Tromp-Taylor mechanics: Black moves first, alternating turns, suicide forbidden, positional superko.
+- Area scoring (Chinese-style) with 7.5 komi for White.
+- On game end, dead stones are proposed automatically (Bouzy influence analysis). Players can accept, let the scoring window elapse, or dispute once and settle it on the board.
 
 ## Install
 
-```
-pnpm install
-```
-
-Create a `.env` file:
-
-```
-cp .env.template .env
+```shell
+git clone --recurse-submodules https://github.com/julienbrg/game-of-go.git
 ```
 
-Add your own keys in the `.env` file.
+## Build
+
+```shell
+forge build
+```
 
 ## Test
 
+```shell
+forge test
 ```
-pnpm test
+
+## Format
+
+```shell
+forge fmt
 ```
 
 ## Deploy
 
-```
-pnpm deploy:<NETWORK_NAME>
-```
+Each game is its own deployment, for two player addresses.
 
-## Check balance
+Start a local node:
 
-You can check the current signer wallet balance:
-
-```
-pnpm bal <NETWORK_NAME>
+```shell
+anvil
 ```
 
-## Versions
+In another shell, deploy with two of Anvil's default accounts:
 
--   Node [v20.9.0](https://nodejs.org/uk/blog/release/v20.9.0/)
--   PNPM [v8.7.5](https://pnpm.io/pnpm-vs-npm)
--   Hardhat [v2.19.4](https://github.com/NomicFoundation/hardhat/releases/)
--   OpenZeppelin Contracts [v5.0.1](https://github.com/OpenZeppelin/openzeppelin-contracts/releases/tag/v5.0.1)
--   Ethers [v6.10.0](https://docs.ethers.org/v6/)
+```shell
+BLACK_ADDRESS=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
+WHITE_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8 \
+forge script script/Go.s.sol:DeployGo --rpc-url http://127.0.0.1:8545 --broadcast \
+  --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+```
+
+This is a public Anvil test key. Never use it on a live network.
+
+## Play
+
+Black plays the 3-3 point (coordinates start at 0), using the address the deploy script printed:
+
+```shell
+cast send <GO_ADDRESS> "play(uint256,uint256)" 2 2 \
+  --rpc-url http://127.0.0.1:8545 \
+  --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+```
 
 ## Support
 

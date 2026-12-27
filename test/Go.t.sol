@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0
+pragma solidity ^0.8.39;
+
+import {Test, console2} from "forge-std/Test.sol";
+import {Go} from "../src/Go.sol";
+
+contract GoTest is Test {
+    address black;
+    address white;
+    address stranger;
+
+    function setUp() public {
+        black = makeAddr("black");
+        white = makeAddr("white");
+        stranger = makeAddr("stranger");
+    }
+
+    function _deploy() internal returns (Go) {
+        return new Go(black, white);
+    }
+
+    function _play(Go go, address player, uint256 x, uint256 y) internal {
+        vm.prank(player);
+        go.play(x, y);
+    }
+
+    function _pass(Go go, address player) internal {
+        vm.prank(player);
+        go.pass();
+    }
+
+    function _accept(Go go, address player) internal {
+        vm.prank(player);
+        go.acceptScore();
+    }
+
+    // Shared endgame position:
+    //   Black seals the top-left 2x2 pocket: (2,0)(2,1)(2,2)(1,2)(0,2), plus (9,9)
+    //   White seals the bottom-right 2x2 pocket: (16,18)(16,17)(16,16)(17,16)(18,16)
+    //   plus a DEAD white stone at (1,1) inside Black's pocket
+    function _placeAlternating(Go go) internal {
+        uint256[2][6] memory b = [
+            [uint256(2), uint256(0)],
+            [uint256(2), uint256(1)],
+            [uint256(2), uint256(2)],
+            [uint256(1), uint256(2)],
+            [uint256(0), uint256(2)],
+            [uint256(9), uint256(9)]
+        ];
+        uint256[2][6] memory w = [
+            [uint256(1), uint256(1)],
+            [uint256(16), uint256(18)],
+            [uint256(16), uint256(17)],
+            [uint256(16), uint256(16)],
+            [uint256(17), uint256(16)],
+            [uint256(18), uint256(16)]
+        ];
+        for (uint256 i; i < 6; i++) {
+            _play(go, black, b[i][0], b[i][1]);
+            _play(go, white, w[i][0], w[i][1]);
+        }
+    }
+
+    // ---- Test 1: basic capture in the corner ----
+    function test_CornerCapture() public {
+        Go go = _deploy();
+        _play(go, black, 1, 0);
+        _play(go, white, 0, 0);
+        _play(go, black, 0, 1);
+        assertEq(go.stateAt(0, 0), 0, "corner capture removes stone");
+        assertEq(go.capturedByBlack(), 1, "capture count credited to Black");
+    }
+
+    // ---- Test 2: turn enforcement & access control ----
+    function test_TurnEnforcementAndAccessControl() public {
+        Go go = _deploy();
+
+        vm.prank(white);
+        vm.expectRevert(Go.NotYourTurn.selector);
+        go.play(3, 3);
+
+        vm.prank(stranger);
+        vm.expectRevert(Go.NotAPlayer.selector);
+        go.play(3, 3);
+
+        vm.prank(black);
+        vm.expectRevert(Go.OffBoard.selector);
+        go.play(19, 0);
+
+        _play(go, black, 3, 3);
+
+        vm.prank(white);
+        vm.expectRevert(Go.Occupied.selector);
+        go.play(3, 3);
+    }
+
+    // ---- Test 3: suicide forbidden ----
+    function test_SuicideForbidden() public {
+        Go go = _deploy();
+        _play(go, black, 1, 0);
+        _play(go, white, 10, 10);
+        _play(go, black, 0, 1);
+
+        vm.prank(white);
+        vm.expectRevert(Go.SuicideForbidden.selector);
+        go.play(0, 0);
+    }
+
+    // ---- Test 4: connecting into a group with 0 immediate liberties is legal ----
+    function test_ConnectingIntoZeroLibertyGroupIsLegal() public {
+        Go go = _deploy();
+        _play(go, black, 1, 0);
+        _play(go, white, 10, 10);
+        _play(go, black, 0, 1);
+        _play(go, white, 11, 10);
+        _play(go, black, 0, 0);
+        assertEq(go.stateAt(0, 0), 1, "eye-filling connection is legal");
+    }
+
+    // ---- Test 5: positional superko (ko) ----
+    function test_PositionalSuperKo() public {
+        Go go = _deploy();
+        _play(go, black, 1, 0);
+        _play(go, white, 2, 0);
+        _play(go, black, 0, 1);
+        _play(go, white, 1, 1);
+        _play(go, black, 1, 2);
+        _play(go, white, 2, 2);
+        _play(go, black, 15, 15);
+        _play(go, white, 3, 1);
+        _play(go, black, 2, 1); // takes the ko
+        assertEq(go.stateAt(1, 1), 0, "ko capture succeeded");
+
+        vm.prank(white);
+        vm.expectRevert(Go.KoViolation.selector);
+        go.play(1, 1);
+
+        _play(go, white, 16, 16); // ko threat elsewhere
+        _play(go, black, 17, 17);
+        _play(go, white, 1, 1); // retake now legal
+        assertEq(go.stateAt(2, 1), 0, "ko retake legal after intervening moves");
+    }
+
+    // ---- Test 6: isLegalMove mirrors play() ----
+    function test_IsLegalMoveMirrorsPlay() public {
+        Go go = _deploy();
+        _play(go, black, 1, 0);
+        _play(go, white, 10, 10);
+        _play(go, black, 0, 1);
+
+        assertFalse(go.isLegalMove(0, 0), "isLegalMove false for suicide");
+        assertFalse(go.isLegalMove(1, 0), "isLegalMove false for occupied");
+        assertTrue(go.isLegalMove(5, 5), "isLegalMove true for open point");
+    }
+
+    // ---- Test 7: AUTOMATIC DEAD-STONE VERDICT + mutual acceptance ----
+    function test_AutomaticDeadStoneVerdictAndMutualAcceptance() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+
+        uint256 gasBefore = gasleft();
+        _pass(go, white);
+        console2.log("gas for scoring pass (influence analysis):", gasBefore - gasleft());
+
+        assertEq(uint256(go.phase()), 1, "two passes enter Scoring phase");
+        assertTrue(go.proposedDead(1, 1), "dead white stone identified");
+        assertFalse(go.proposedDead(2, 1), "black wall not marked dead");
+        assertFalse(go.proposedDead(16, 17), "white wall not marked dead");
+        assertFalse(go.proposedDead(9, 9), "lone black stone not marked dead");
+
+        // After removing W(1,1): black = 6 stones + 4-pt pocket = 10 -> 20 half-pts
+        // white = 5 stones + 4-pt pocket = 9 -> 18 + 15 komi = 33 half-pts
+        assertEq(go.proposedBlackScoreX2(), 20, "proposed black score 20");
+        assertEq(go.proposedWhiteScoreX2(), 33, "proposed white score 33");
+
+        vm.prank(black);
+        vm.expectRevert(Go.GameNotActive.selector);
+        go.play(5, 5);
+
+        vm.prank(stranger);
+        vm.expectRevert(Go.ScoringWindowStillOpen.selector);
+        go.finalizeScore();
+
+        _accept(go, black);
+        assertEq(uint256(go.phase()), 1, "one acceptance is not enough");
+        _accept(go, white);
+        assertEq(uint256(go.phase()), 2, "both acceptances finalize");
+
+        assertEq(go.stateAt(1, 1), 0, "dead stone removed from final board");
+        assertEq(go.blackScoreX2(), 20, "final black score recorded");
+        assertEq(go.whiteScoreX2(), 33, "final white score recorded");
+        assertEq(uint256(go.result()), 2, "white wins");
+    }
+
+    // ---- Test 8: DISPUTE -> resume -> capture -> scored as-is ----
+    function test_DisputeResumeCaptureScoredAsIs() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        assertEq(uint256(go.phase()), 1, "in Scoring before dispute");
+
+        vm.prank(stranger);
+        vm.expectRevert(Go.NotAPlayer.selector);
+        go.disputeScore();
+
+        vm.prank(black);
+        go.disputeScore();
+        assertEq(uint256(go.phase()), 0, "dispute resumes play");
+        assertEq(go.turn(), black, "disputer is on move");
+
+        // Black now actually captures the disputed stone
+        _play(go, black, 1, 0);
+        _pass(go, white);
+        _play(go, black, 0, 1); // captures W(1,1)
+        assertEq(go.stateAt(1, 1), 0, "disputed stone captured on the board");
+        assertEq(go.capturedByBlack(), 1, "disputed stone captured on the board");
+
+        _pass(go, white);
+        _pass(go, black);
+        assertEq(uint256(go.phase()), 2, "second ending finishes immediately (as-is)");
+
+        // black: 8 stones + (0,0) + (1,1) = 10 -> 20; white: 5 + 4 = 9 -> 33
+        assertEq(go.blackScoreX2(), 20, "as-is black score 20");
+        assertEq(go.whiteScoreX2(), 33, "as-is white score 33");
+    }
+
+    // ---- Test 9: timeout finalization by anyone ----
+    function test_TimeoutFinalizationByAnyone() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+
+        vm.warp(block.timestamp + 24 hours + 1);
+
+        vm.prank(stranger);
+        go.finalizeScore();
+
+        assertEq(uint256(go.phase()), 2, "timeout finalize by third party");
+        assertEq(go.stateAt(1, 1), 0, "timeout final board has dead stone removed");
+        assertEq(go.blackScoreX2(), 20, "timeout final black score");
+        assertEq(go.whiteScoreX2(), 33, "timeout final white score");
+    }
+
+    // ---- Test 10: no false positives on a simple finished board ----
+    function test_NoFalsePositivesOnSimpleFinishedBoard() public {
+        Go go = _deploy();
+        _play(go, black, 10, 10);
+        _pass(go, white);
+        _pass(go, black);
+
+        assertEq(uint256(go.phase()), 1, "scoring phase entered");
+        assertFalse(go.proposedDead(10, 10), "lone live stone not marked dead");
+        assertEq(go.proposedBlackScoreX2(), 722, "proposed 722 for black");
+        assertEq(go.proposedWhiteScoreX2(), 15, "proposed komi only for white");
+
+        _accept(go, black);
+        _accept(go, white);
+        assertEq(uint256(go.result()), 1, "black wins whole board");
+    }
+
+    // ---- Test 11: pass chain resets on a move ----
+    function test_PassChainResetsOnMove() public {
+        Go go = _deploy();
+        _pass(go, black);
+        _play(go, white, 5, 5);
+        _pass(go, black);
+        assertEq(uint256(go.phase()), 0, "non-consecutive passes stay in Playing");
+        _pass(go, white);
+        assertEq(uint256(go.phase()), 1, "consecutive passes enter Scoring");
+    }
+
+    // ---- Test 12: dame region is neutral in live score preview ----
+    function test_DameRegionNeutralInLiveScorePreview() public {
+        Go go = _deploy();
+        _play(go, black, 0, 0);
+        _play(go, white, 18, 18);
+        (int256 b2, int256 w2) = go.currentScore();
+        assertEq(b2, 2, "mixed-border region neutral (black)");
+        assertEq(w2, 17, "mixed-border region neutral (white)");
+    }
+
+    // ---- Test 13: resignation (also allowed during Scoring) ----
+    function test_Resignation() public {
+        Go go = _deploy();
+        _play(go, black, 3, 3);
+        vm.prank(black);
+        go.resign();
+        assertEq(uint256(go.phase()), 2, "resignation ends game");
+        assertEq(uint256(go.result()), 2, "opponent wins on resignation");
+
+        Go go2 = _deploy();
+        _play(go2, black, 3, 3);
+        _pass(go2, white);
+        _pass(go2, black);
+        vm.prank(white);
+        go2.resign();
+        assertEq(uint256(go2.phase()), 2, "resignation during Scoring allowed");
+        assertEq(uint256(go2.result()), 1, "resignation during Scoring allowed");
+    }
+
+    // ---- Test 14: multi-stone group capture ----
+    function test_MultiStoneGroupCapture() public {
+        Go go = _deploy();
+        _play(go, black, 1, 0);
+        _play(go, white, 1, 1);
+        _play(go, black, 2, 0);
+        _play(go, white, 2, 1);
+        _play(go, black, 0, 1);
+        _play(go, white, 15, 15);
+        _play(go, black, 3, 1);
+        _play(go, white, 16, 15);
+        _play(go, black, 1, 2);
+        _play(go, white, 17, 15);
+        _play(go, black, 2, 2);
+
+        assertEq(go.capturedByBlack(), 2, "two-stone group captured");
+        assertEq(go.stateAt(1, 1), 0, "two-stone group captured");
+        assertEq(go.stateAt(2, 1), 0, "two-stone group captured");
+    }
+
+    // ---- Gas sanity ----
+    function test_GasSanity() public {
+        uint256 gasBefore = gasleft();
+        Go go = _deploy();
+        console2.log("deployment gas:", gasBefore - gasleft());
+
+        gasBefore = gasleft();
+        _play(go, black, 9, 9);
+        console2.log("gas for a simple play():", gasBefore - gasleft());
+    }
+}

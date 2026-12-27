@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-3.0
+pragma solidity ^0.8.39;
+
+import {Script, console2} from "forge-std/Script.sol";
+import {Go} from "../src/Go.sol";
+
+contract DeployGo is Script {
+    function run() external returns (Go go) {
+        address black = vm.envAddress("BLACK_ADDRESS");
+        address white = vm.envAddress("WHITE_ADDRESS");
+
+        vm.startBroadcast();
+        go = new Go(black, white);
+        vm.stopBroadcast();
+
+        console2.log("Go deployed at:", address(go));
+        console2.log("Black:", black);
+        console2.log("White:", white);
+    }
+}
