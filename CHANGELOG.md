@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `Go` contract enforcing the full rules on a 19x19 board: captures, positional superko, end of game, dead-stone determination and scoring
 - Foundry tests, deployment script and CI
+- Tests of seki positions, crowded boards played through to scoring, move legality and liberties on random boards, and gas ceilings: 2.5M for a move and 5.5M for the scoring pass
 
 ### Changed
 
