@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Move the project from Hardhat to Foundry, with solc pinned to 0.8.39
 
+### Fixed
+
+- Scoring pass of `Go` exceeding the 16,777,216 gas cap per transaction of Ethereum mainnet and Sepolia: it now costs 2.5M to 3.2M gas after 12 to 250 random moves, down from 16.8M to 27.6M, with the same verdicts
+
 ### Removed
 
 - Previous `Go` contract, `GoFactory` and their recorded Sepolia deployments

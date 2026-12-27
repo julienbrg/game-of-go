@@ -69,9 +69,19 @@ contract Go {
     uint256 public constant SCORING_WINDOW = 24 hours;
 
     /// @dev Bouzy influence parameters (5 dilations, 21 erosions, seed 32)
-    int256 private constant INFLUENCE_SEED = 32;
+    uint256 private constant INFLUENCE_SEED = 32;
     uint256 private constant DILATIONS = 5;
     uint256 private constant EROSIONS = 21;
+
+    /// @dev The influence map packs each board row in one word: 19 lanes of 13
+    ///      bits, each holding a value plus LANE_ZERO. Dilation reaches at most
+    ///      32 + 5 * 4 = 52 in magnitude and erosion only moves values towards
+    ///      or just past zero, so a lane can neither overflow nor borrow.
+    uint256 private constant LANE_BITS = 13;
+    uint256 private constant LANE_MASK = (1 << LANE_BITS) - 1;
+    uint256 private constant LANE_ZERO = 1024;
+    /// @dev The value 1 in each of the 19 lanes
+    uint256 private constant ONES = ((1 << (LANE_BITS * WIDTH)) - 1) / LANE_MASK;
 
     uint8 private constant EMPTY = 0;
     uint8 private constant BLACK = 1;
@@ -426,10 +436,10 @@ contract Go {
         uint8 opp = me == BLACK ? WHITE : BLACK;
         _set(b, pos, me);
 
-        (uint256[4] memory nb, uint256 nCount) = _neighbors(pos);
-        for (uint256 i; i < nCount; i++) {
-            if (_get(b, nb[i]) == opp && !_hasLiberty(b, nb[i])) {
-                captured += _removeGroup(b, nb[i]);
+        for (uint256 nb = _neighbors(pos); nb != 0; nb >>= 16) {
+            uint256 n = (nb & 0xffff) - 1;
+            if (_get(b, n) == opp && !_hasLiberty(b, n)) {
+                captured += _removeGroup(b, n);
             }
         }
 
@@ -459,9 +469,8 @@ contract Go {
 
         while (top > 0) {
             uint256 cur = stack[--top];
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 n = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 n = (nb & 0xffff) - 1;
                 uint8 s = _get(b, n);
                 if (s == EMPTY) {
                     return true;
@@ -489,9 +498,8 @@ contract Go {
 
         while (top > 0) {
             uint256 cur = stack[--top];
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 n = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 n = (nb & 0xffff) - 1;
                 if (_get(b, n) == color) {
                     _set(b, n, EMPTY);
                     removed++;
@@ -599,9 +607,8 @@ contract Go {
         while (top > 0) {
             uint256 cur = stack[--top];
             regionSize++;
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 n = nb[i];
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 n = (nb & 0xffff) - 1;
                 uint8 ns = _get(b, n);
                 if (ns == EMPTY) {
                     if (!visited[n]) {
@@ -645,7 +652,7 @@ contract Go {
         _removeMasked(b1, mask);
         _removeMasked(b1, uncertain);
 
-        int256[361] memory infl2 = _influence(b1);
+        uint256[WIDTH] memory infl2 = _influence(b1);
         removedCount += _resolveUncertain(b0, infl2, mask, uncertain);
     }
 
@@ -656,7 +663,7 @@ contract Go {
         pure
         returns (uint256 removedCount)
     {
-        int256[361] memory infl = _influence(b0);
+        uint256[WIDTH] memory infl = _influence(b0);
         bool[BOARD_SIZE] memory visited;
         uint256[BOARD_SIZE] memory stack;
 
@@ -667,9 +674,9 @@ contract Go {
             int256 sum = _chainInfluence(b0, infl, visited, stack, p);
 
             if ((s == BLACK && sum < 0) || (s == WHITE && sum > 0)) {
-                removedCount += _markChain(b0, mask, p);
+                removedCount += _markChain(b0, mask, stack, p);
             } else if (sum == 0) {
-                _markChain(b0, uncertain, p);
+                _markChain(b0, uncertain, stack, p);
             }
         }
     }
@@ -677,7 +684,7 @@ contract Go {
     /// @dev Pass 2: resolves ambiguous chains against the reseeded field.
     function _resolveUncertain(
         uint256[3] memory b0,
-        int256[361] memory infl2,
+        uint256[WIDTH] memory infl2,
         uint256[2] memory mask,
         uint256[2] memory uncertain
     ) private pure returns (uint256 removedCount) {
@@ -693,7 +700,7 @@ contract Go {
             int256 sum = _chainInfluence(b0, infl2, visited, stack, p);
 
             if ((s == BLACK && sum < 0) || (s == WHITE && sum > 0)) {
-                removedCount += _markChain(b0, mask, p);
+                removedCount += _markChain(b0, mask, stack, p);
             }
         }
     }
@@ -701,7 +708,7 @@ contract Go {
     /// @dev Flood-fills the chain containing `start` and sums its influence.
     function _chainInfluence(
         uint256[3] memory work,
-        int256[361] memory infl,
+        uint256[WIDTH] memory infl,
         bool[BOARD_SIZE] memory visited,
         uint256[BOARD_SIZE] memory stack,
         uint256 start
@@ -713,10 +720,9 @@ contract Go {
 
         while (top > 0) {
             uint256 cur = stack[--top];
-            sum += infl[cur];
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 q = nb[i];
+            sum += int256((infl[cur / WIDTH] >> (cur % WIDTH * LANE_BITS)) & LANE_MASK) - int256(LANE_ZERO);
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 q = (nb & 0xffff) - 1;
                 if (!visited[q] && _get(work, q) == color) {
                     visited[q] = true;
                     stack[top++] = q;
@@ -727,24 +733,27 @@ contract Go {
 
     /// @dev Sets the bit of every stone in the chain containing `start` in
     ///      `target`, without modifying the board. Returns the chain size.
-    function _markChain(uint256[3] memory b, uint256[2] memory target, uint256 start) private pure returns (uint256 n) {
+    ///      `target` doubles as the visited set, so the chain must not be
+    ///      marked in it yet; `stack` is scratch space shared between calls.
+    function _markChain(uint256[3] memory b, uint256[2] memory target, uint256[BOARD_SIZE] memory stack, uint256 start)
+        private
+        pure
+        returns (uint256 n)
+    {
         uint8 color = _get(b, start);
-        bool[BOARD_SIZE] memory visited;
-        uint256[BOARD_SIZE] memory stack;
         uint256 top;
 
         stack[top++] = start;
-        visited[start] = true;
+        target[start >> 8] |= uint256(1) << (start & 255);
 
         while (top > 0) {
             uint256 cur = stack[--top];
-            target[cur >> 8] |= (uint256(1) << (cur & 255));
             n++;
-            (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
-            for (uint256 i; i < nCount; i++) {
-                uint256 q = nb[i];
-                if (!visited[q] && _get(b, q) == color) {
-                    visited[q] = true;
+            for (uint256 nb = _neighbors(cur); nb != 0; nb >>= 16) {
+                uint256 q = (nb & 0xffff) - 1;
+                uint256 bit = uint256(1) << (q & 255);
+                if (target[q >> 8] & bit == 0 && _get(b, q) == color) {
+                    target[q >> 8] |= bit;
                     stack[top++] = q;
                 }
             }
@@ -756,89 +765,108 @@ contract Go {
      *      White stones -INFLUENCE_SEED. Five dilations spread influence
      *      into uncontested space; twenty-one erosions shrink it back so
      *      only solidly-held area keeps a sign. Erosion may cross zero, so
-     *      stones deep in enemy area end with the enemy's sign. Neighbor
-     *      access is inlined because this function runs 26 sweeps over 361
-     *      points and per-point allocations dominate the gas cost otherwise.
+     *      stones deep in enemy area end with the enemy's sign. Each sweep
+     *      updates a whole row at a time (see LANE_BITS for the layout).
      */
-    function _influence(uint256[3] memory b) private pure returns (int256[361] memory) {
-        int256[361] memory cur;
-        int256[361] memory nxt;
-
-        for (uint256 p; p < BOARD_SIZE; p++) {
-            uint8 s = _get(b, p);
-            if (s == BLACK) cur[p] = INFLUENCE_SEED;
-            else if (s == WHITE) cur[p] = -INFLUENCE_SEED;
-        }
-
-        for (uint256 it; it < DILATIONS; it++) {
-            for (uint256 p; p < BOARD_SIZE; p++) {
-                unchecked {
-                    int256 v = cur[p];
-                    uint256 pos;
-                    uint256 neg;
-                    int256 nv;
-                    uint256 x = p % WIDTH;
-                    if (x > 0) {
-                        nv = cur[p - 1];
-                        if (nv > 0) pos++;
-                        else if (nv < 0) neg++;
-                    }
-                    if (x + 1 < WIDTH) {
-                        nv = cur[p + 1];
-                        if (nv > 0) pos++;
-                        else if (nv < 0) neg++;
-                    }
-                    if (p >= WIDTH) {
-                        nv = cur[p - WIDTH];
-                        if (nv > 0) pos++;
-                        else if (nv < 0) neg++;
-                    }
-                    if (p + WIDTH < BOARD_SIZE) {
-                        nv = cur[p + WIDTH];
-                        if (nv > 0) pos++;
-                        else if (nv < 0) neg++;
-                    }
-                    if (v >= 0 && neg == 0) nxt[p] = v + int256(pos);
-                    else if (v <= 0 && pos == 0) nxt[p] = v - int256(neg);
-                    else nxt[p] = v;
+    function _influence(uint256[3] memory b) private pure returns (uint256[WIDTH] memory rows) {
+        unchecked {
+            for (uint256 y; y < WIDTH; y++) {
+                uint256 row = ONES * LANE_ZERO;
+                for (uint256 x; x < WIDTH; x++) {
+                    uint8 s = _get(b, y * WIDTH + x);
+                    if (s == BLACK) row += INFLUENCE_SEED << (x * LANE_BITS);
+                    else if (s == WHITE) row -= INFLUENCE_SEED << (x * LANE_BITS);
                 }
+                rows[y] = row;
             }
-            (cur, nxt) = (nxt, cur);
-        }
 
-        for (uint256 it; it < EROSIONS; it++) {
-            for (uint256 p; p < BOARD_SIZE; p++) {
-                unchecked {
-                    int256 v = cur[p];
-                    if (v == 0) {
-                        nxt[p] = 0;
-                        continue;
-                    }
-                    uint256 cnt;
-                    uint256 x = p % WIDTH;
-                    if (v > 0) {
-                        if (x > 0 && cur[p - 1] <= 0) cnt++;
-                        if (x + 1 < WIDTH && cur[p + 1] <= 0) cnt++;
-                        if (p >= WIDTH && cur[p - WIDTH] <= 0) cnt++;
-                        if (p + WIDTH < BOARD_SIZE && cur[p + WIDTH] <= 0) {
-                            cnt++;
-                        }
-                        nxt[p] = v - int256(cnt);
-                    } else {
-                        if (x > 0 && cur[p - 1] >= 0) cnt++;
-                        if (x + 1 < WIDTH && cur[p + 1] >= 0) cnt++;
-                        if (p >= WIDTH && cur[p - WIDTH] >= 0) cnt++;
-                        if (p + WIDTH < BOARD_SIZE && cur[p + WIDTH] >= 0) {
-                            cnt++;
-                        }
-                        nxt[p] = v + int256(cnt);
-                    }
+            for (uint256 i; i < DILATIONS; i++) {
+                _dilate(rows);
+            }
+            for (uint256 i; i < EROSIONS; i++) {
+                _erode(rows);
+            }
+        }
+    }
+
+    /// @dev One dilation: a point with no opposing neighbor gains one per
+    ///      neighbor of its own sign (an empty point takes either sign).
+    function _dilate(uint256[WIDTH] memory rows) private pure {
+        unchecked {
+            uint256 posAbove;
+            uint256 negAbove;
+            (uint256 pos, uint256 neg) = _signs(rows[0]);
+
+            for (uint256 y; y < WIDTH; y++) {
+                uint256 posBelow;
+                uint256 negBelow;
+                if (y + 1 < WIDTH) (posBelow, negBelow) = _signs(rows[y + 1]);
+
+                uint256 posCount = _countNeighbors(posAbove, pos, posBelow);
+                uint256 negCount = _countNeighbors(negAbove, neg, negBelow);
+
+                // Lanes are gated by multiplying a 0/1 lane by 7, which covers
+                // any count from 0 to 4.
+                uint256 gains = (neg | _nonZero(negCount)) ^ ONES;
+                uint256 loses = (pos | _nonZero(posCount)) ^ ONES;
+                rows[y] = rows[y] + (posCount & (gains * 7)) - (negCount & (loses * 7));
+
+                (posAbove, negAbove) = (pos, neg);
+                (pos, neg) = (posBelow, negBelow);
+            }
+        }
+    }
+
+    /// @dev One erosion: a point moves towards zero, possibly past it, by one
+    ///      per neighbor that is empty or of the opposite sign.
+    function _erode(uint256[WIDTH] memory rows) private pure {
+        unchecked {
+            uint256 notPosAbove;
+            uint256 notNegAbove;
+            (uint256 pos, uint256 neg) = _signs(rows[0]);
+
+            for (uint256 y; y < WIDTH; y++) {
+                uint256 posBelow;
+                uint256 negBelow;
+                uint256 inside;
+                if (y + 1 < WIDTH) {
+                    (posBelow, negBelow) = _signs(rows[y + 1]);
+                    inside = ONES;
                 }
-            }
-            (cur, nxt) = (nxt, cur);
-        }
 
-        return cur;
+                uint256 notPosCount = _countNeighbors(notPosAbove, pos ^ ONES, posBelow ^ inside);
+                uint256 notNegCount = _countNeighbors(notNegAbove, neg ^ ONES, negBelow ^ inside);
+                rows[y] = rows[y] - (notPosCount & (pos * 7)) + (notNegCount & (neg * 7));
+
+                (notPosAbove, notNegAbove) = (pos ^ ONES, neg ^ ONES);
+                (pos, neg) = (posBelow, negBelow);
+            }
+        }
+    }
+
+    /// @dev Flags, as 0/1 lanes, the strictly positive and negative values.
+    function _signs(uint256 row) private pure returns (uint256 pos, uint256 neg) {
+        unchecked {
+            // LANE_ZERO is bit 10: adding LANE_ZERO - 1 carries into bit 11
+            // exactly when the value is above zero, and bit 10 of the lane
+            // itself is clear exactly when the value is below zero.
+            pos = ((row + ONES * (LANE_ZERO - 1)) >> 11) & ONES;
+            neg = ((row >> 10) & ONES) ^ ONES;
+        }
+    }
+
+    /// @dev Counts, for each lane, the flags set on its orthogonal neighbors.
+    function _countNeighbors(uint256 above, uint256 flags, uint256 below) private pure returns (uint256) {
+        unchecked {
+            return above + below + ((flags << LANE_BITS) & ONES) + (flags >> LANE_BITS);
+        }
+    }
+
+    /// @dev Flags, as 0/1 lanes, the counts (0 to 4) that are not zero.
+    function _nonZero(uint256 counts) private pure returns (uint256) {
+        unchecked {
+            return ((counts + ONES * 7) >> 3) & ONES;
+        }
     }
 
     /// @dev Clears every stone whose bit is set in `mask` from the board copy.
@@ -861,13 +889,17 @@ contract Go {
         if (msg.sender != turn) revert NotYourTurn();
     }
 
-    /// @dev Up to four orthogonal neighbors of `pos`.
-    function _neighbors(uint256 pos) private pure returns (uint256[4] memory n, uint256 count) {
-        uint256 x = pos % WIDTH;
-        if (x > 0) n[count++] = pos - 1;
-        if (x + 1 < WIDTH) n[count++] = pos + 1;
-        if (pos >= WIDTH) n[count++] = pos - WIDTH;
-        if (pos + WIDTH < BOARD_SIZE) n[count++] = pos + WIDTH;
+    /// @dev Up to four orthogonal neighbors of `pos`, packed in 16-bit lanes
+    ///      to avoid allocating memory. Each lane holds a position plus one,
+    ///      so a zero word means there are no neighbors left to read.
+    function _neighbors(uint256 pos) private pure returns (uint256 packed) {
+        unchecked {
+            uint256 x = pos % WIDTH;
+            if (x > 0) packed = pos;
+            if (x + 1 < WIDTH) packed = (packed << 16) | (pos + 2);
+            if (pos >= WIDTH) packed = (packed << 16) | (pos + 1 - WIDTH);
+            if (pos + WIDTH < BOARD_SIZE) packed = (packed << 16) | (pos + 1 + WIDTH);
+        }
     }
 
     /// @dev Reads the 2-bit state of intersection `pos` from a packed board.
