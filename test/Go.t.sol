@@ -1,34 +1,61 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity ^0.8.39;
 
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Test, console2} from "forge-std/Test.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {Go} from "../src/Go.sol";
 
 contract GoTest is Test {
     uint256 constant MOVE_TIME_LIMIT = 3 days;
     uint256 constant KOMI_X2 = 15;
-    uint256 constant SEEN_POSITIONS_SLOT = 16;
+    uint256 constant SEEN_POSITIONS_SLOT = 18;
 
     address black;
     address white;
     address stranger;
+    Go implementation;
 
     function setUp() public {
         black = makeAddr("black");
         white = makeAddr("white");
         stranger = makeAddr("stranger");
+        implementation = new Go();
     }
 
     function _deploy() internal returns (Go) {
         return _deployWith(MOVE_TIME_LIMIT, KOMI_X2);
     }
 
-    function _deployWith(uint256 moveTimeLimit, uint256 komiX2) internal returns (Go) {
-        return new Go(black, white, Go.Options({moveTimeLimit: moveTimeLimit, komiX2: komiX2, handicap: 0}));
+    function _deployWith(uint256 moveTimeLimit, uint256 komiX2) internal returns (Go go) {
+        go = _clone();
+        go.initialize(black, white, _options(moveTimeLimit, komiX2, 0));
     }
 
-    function _deployWithHandicap(uint256 handicap) internal returns (Go) {
-        return new Go(black, white, Go.Options({moveTimeLimit: MOVE_TIME_LIMIT, komiX2: KOMI_X2, handicap: handicap}));
+    function _deployWithHandicap(uint256 handicap) internal returns (Go go) {
+        go = _clone();
+        go.initialize(black, white, _options(MOVE_TIME_LIMIT, KOMI_X2, handicap));
+    }
+
+    function _clone() internal returns (Go) {
+        return Go(Clones.clone(address(implementation)));
+    }
+
+    function _options(uint256 moveTimeLimit, uint256 komiX2, uint256 handicap)
+        internal
+        pure
+        returns (Go.Options memory)
+    {
+        return Go.Options({moveTimeLimit: moveTimeLimit, komiX2: komiX2, handicap: handicap});
+    }
+
+    function _expectInvalidOptions(Go.Options memory options, string memory reason) internal {
+        vm.expectRevert(bytes(reason));
+        implementation.checkOptions(options);
+
+        Go go = _clone();
+        vm.expectRevert(bytes(reason));
+        go.initialize(black, white, options);
     }
 
     function _play(Go go, address player, uint256 x, uint256 y) internal {
@@ -531,11 +558,9 @@ contract GoTest is Test {
     }
 
     function test_MoveTimeLimitOutOfRange() public {
-        vm.expectRevert("move time limit out of range");
-        _deployWith(5 minutes - 1, KOMI_X2);
-
-        vm.expectRevert("move time limit out of range");
-        _deployWith(30 days + 1, KOMI_X2);
+        _expectInvalidOptions(_options(5 minutes - 1, KOMI_X2, 0), "move time limit out of range");
+        _expectInvalidOptions(_options(30 days + 1, KOMI_X2, 0), "move time limit out of range");
+        _expectInvalidOptions(_options(2 ** 32 + 3 days, KOMI_X2, 0), "move time limit out of range");
     }
 
     function _expectTurnStarted(Go go, address player) internal {
@@ -548,10 +573,11 @@ contract GoTest is Test {
         assertEq(go.getGameState().turnDeadline, deadline, "turn deadline in game state");
     }
 
-    function test_ClockStartsAtDeploymentAndRestartsEachTurn() public {
-        vm.expectEmit(vm.computeCreateAddress(address(this), vm.getNonce(address(this))));
-        emit Go.TurnStarted(black, block.timestamp + MOVE_TIME_LIMIT);
-        Go go = _deploy();
+    function test_ClockStartsAtInitializationAndRestartsEachTurn() public {
+        Go go = _clone();
+        skip(1 days);
+        _expectTurnStarted(go, black);
+        go.initialize(black, white, _options(MOVE_TIME_LIMIT, KOMI_X2, 0));
         _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
 
         skip(1 hours);
@@ -864,11 +890,9 @@ contract GoTest is Test {
     }
 
     function test_KomiOutOfRange() public {
-        vm.expectRevert("komi out of range");
-        _deployWith(MOVE_TIME_LIMIT, 101);
-
-        vm.expectRevert("komi out of range");
-        _deployWith(MOVE_TIME_LIMIT, type(uint256).max);
+        _expectInvalidOptions(_options(MOVE_TIME_LIMIT, 101, 0), "komi out of range");
+        _expectInvalidOptions(_options(MOVE_TIME_LIMIT, 256 + 15, 0), "komi out of range");
+        _expectInvalidOptions(_options(MOVE_TIME_LIMIT, type(uint256).max, 0), "komi out of range");
     }
 
     // The shared endgame position is worth 10 points to Black and 9 to White.
@@ -942,17 +966,16 @@ contract GoTest is Test {
     }
 
     function test_HandicapOutOfRange() public {
-        uint256[3] memory invalid = [uint256(1), 10, type(uint256).max];
+        uint256[4] memory invalid = [uint256(1), 10, 256 + 2, type(uint256).max];
         for (uint256 i; i < invalid.length; i++) {
-            vm.expectRevert("handicap out of range");
-            _deployWithHandicap(invalid[i]);
+            _expectInvalidOptions(_options(MOVE_TIME_LIMIT, KOMI_X2, invalid[i]), "handicap out of range");
         }
     }
 
     function test_WhiteMovesFirstInAHandicapGame() public {
-        vm.expectEmit(vm.computeCreateAddress(address(this), vm.getNonce(address(this))));
-        emit Go.TurnStarted(white, block.timestamp + MOVE_TIME_LIMIT);
-        Go go = _deployWithHandicap(2);
+        Go go = _clone();
+        _expectTurnStarted(go, white);
+        go.initialize(black, white, _options(MOVE_TIME_LIMIT, KOMI_X2, 2));
         assertEq(go.turn(), white, "White to move");
         assertEq(go.moveCount(), 0, "handicap stones are not moves");
         _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
@@ -1001,6 +1024,36 @@ contract GoTest is Test {
             bytes32 slot = keccak256(abi.encode(position, SEEN_POSITIONS_SLOT));
             assertEq(uint256(vm.load(address(go), slot)), 1, "starting position seen");
         }
+    }
+
+    // ---- Test 19: initialization ----
+    function test_ImplementationIsLocked() public {
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        implementation.initialize(black, white, _options(MOVE_TIME_LIMIT, KOMI_X2, 0));
+
+        vm.expectRevert(Go.GameNotActive.selector);
+        implementation.claimTimeout();
+
+        assertEq(implementation.black(), address(0), "no players");
+    }
+
+    function test_GameIsInitializedOnce() public {
+        Go go = _deploy();
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        go.initialize(stranger, white, _options(MOVE_TIME_LIMIT, KOMI_X2, 0));
+        assertEq(go.black(), black, "players unchanged");
+    }
+
+    function test_PlayersMustBeTwoAddresses() public {
+        Go go = _clone();
+        vm.expectRevert("zero address");
+        go.initialize(address(0), white, _options(MOVE_TIME_LIMIT, KOMI_X2, 0));
+
+        vm.expectRevert("zero address");
+        go.initialize(black, address(0), _options(MOVE_TIME_LIMIT, KOMI_X2, 0));
+
+        vm.expectRevert("players must differ");
+        go.initialize(black, black, _options(MOVE_TIME_LIMIT, KOMI_X2, 0));
     }
 
     // ---- Gas sanity ----

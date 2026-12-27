@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity ^0.8.39;
 
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
+
 /**
  * @title Go
  * @notice A complete, rules-enforcing implementation of the game of Go (19x19)
@@ -47,8 +49,12 @@ pragma solidity ^0.8.39;
  *      All rule processing (flood fills, captures, influence, scoring) runs
  *      on in-memory copies; a move costs a fixed 3 SLOADs + 3 SSTOREs of
  *      board state regardless of complexity.
+ *
+ *      Each game is a minimal proxy to a single deployment of this contract,
+ *      which is not a game itself. The proxy must be initialized in the
+ *      transaction that creates it, as GoFactory does.
  */
-contract Go {
+contract Go is Initializable {
     // ---------------------------------------------------------------------
     // Errors
     // ---------------------------------------------------------------------
@@ -182,19 +188,19 @@ contract Go {
     // Storage
     // ---------------------------------------------------------------------
 
-    /// @notice Address playing Black (moves first, unless there is a handicap)
-    address public immutable black;
-    /// @notice Address playing White
-    address public immutable white;
-    /// @notice Time a player has to play or pass, in seconds
-    uint256 public immutable moveTimeLimit;
-    /// @notice Komi awarded to White, in half-points (15 = 7.5 points)
-    uint256 public immutable komiX2;
-    /// @notice Black stones on the board at the start (White moves first if any)
-    uint256 public immutable handicap;
-
     /// @dev Packed board: 2 bits per intersection, 128 intersections per word
     uint256[3] private board;
+
+    /// @notice Address playing Black (moves first, unless there is a handicap)
+    address public black;
+    /// @notice Time a player has to play or pass, in seconds
+    uint32 public moveTimeLimit;
+    /// @notice Komi awarded to White, in half-points (15 = 7.5 points)
+    uint8 public komiX2;
+    /// @notice Black stones on the board at the start (White moves first if any)
+    uint8 public handicap;
+    /// @notice Address playing White
+    address public white;
 
     /// @notice Player to move (meaningful while phase == Playing)
     address public turn;
@@ -262,24 +268,34 @@ contract Go {
     event GameEnded(Result result, EndReason reason, int256 blackScoreX2, int256 whiteScoreX2);
 
     // ---------------------------------------------------------------------
-    // Constructor
+    // Creation
     // ---------------------------------------------------------------------
 
-    constructor(address _black, address _white, Options memory options) {
+    /// @dev Locks the implementation: it can't be initialized, and as a
+    ///      finished game it can't be played or timed out either.
+    constructor() {
+        _disableInitializers();
+        phase = Phase.Finished;
+    }
+
+    /**
+     * @notice Start the game and the clock of the player who moves first. Can
+     *         only be called once. Nothing here checks that the players agreed
+     *         to the game: that is up to the caller, such as GoFactory.
+     */
+    function initialize(address _black, address _white, Options calldata options) external initializer {
         require(_black != address(0) && _white != address(0), "zero address");
         require(_black != _white, "players must differ");
-        require(
-            options.moveTimeLimit >= MIN_MOVE_TIME_LIMIT && options.moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
-            "move time limit out of range"
-        );
-        require(options.komiX2 <= MAX_KOMI_X2, "komi out of range");
-        require(options.handicap != 1 && options.handicap <= MAX_HANDICAP, "handicap out of range");
+        checkOptions(options);
 
         black = _black;
         white = _white;
-        moveTimeLimit = options.moveTimeLimit;
-        komiX2 = options.komiX2;
-        handicap = options.handicap;
+        // checkOptions() keeps each of these far below the maximum of its type.
+        // forge-lint: disable-start(unsafe-typecast)
+        moveTimeLimit = uint32(options.moveTimeLimit);
+        komiX2 = uint8(options.komiX2);
+        handicap = uint8(options.handicap);
+        // forge-lint: disable-end(unsafe-typecast)
 
         // Register the starting position so no move may ever recreate it.
         uint256[3] memory b = _startingBoard(options.handicap);
@@ -288,6 +304,18 @@ contract Go {
 
         emit GameStarted(_black, _white);
         _startTurn(options.handicap == 0 ? _black : _white);
+    }
+
+    /**
+     * @notice Reverts if a game can't be created with these options.
+     */
+    function checkOptions(Options calldata options) public pure {
+        require(
+            options.moveTimeLimit >= MIN_MOVE_TIME_LIMIT && options.moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
+            "move time limit out of range"
+        );
+        require(options.komiX2 <= MAX_KOMI_X2, "komi out of range");
+        require(options.handicap != 1 && options.handicap <= MAX_HANDICAP, "handicap out of range");
     }
 
     // ---------------------------------------------------------------------
