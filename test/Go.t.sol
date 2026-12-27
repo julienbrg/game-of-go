@@ -265,6 +265,100 @@ contract GoTest is Test {
         assertEq(go.stateAt(1, 1), 2, "disputed stone still on the board");
     }
 
+    // ---- Test 8c: the scoring proposal in one call ----
+    function _assertNoProposal(Go go) internal view {
+        Go.ScoringState memory empty;
+        assertEq(abi.encode(go.getScoringState()), abi.encode(empty), "no proposal");
+    }
+
+    /// @dev The proposal for _placeAlternating(): only W(1,1) is dead.
+    function _assertProposal(Go go, bool acceptedByBlack, bool acceptedByWhite, uint256 deadline) internal view {
+        Go.ScoringState memory state = go.getScoringState();
+        assertEq(state.blackX2, 20, "proposed black score");
+        assertEq(state.whiteX2, 33, "proposed white score");
+        for (uint256 p; p < 361; p++) {
+            assertEq(state.dead[p], p == 1 * 19 + 1, "only the white stone at (1,1) is dead");
+        }
+        assertEq(state.acceptedByBlack, acceptedByBlack, "black's acceptance");
+        assertEq(state.acceptedByWhite, acceptedByWhite, "white's acceptance");
+        assertEq(state.deadline, deadline, "scoring deadline");
+    }
+
+    function test_ScoringStateFollowsTheProposal() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _assertNoProposal(go);
+
+        _pass(go, white);
+        uint256 deadline = block.timestamp + go.SCORING_WINDOW();
+        _assertProposal(go, false, false, deadline);
+
+        _accept(go, white);
+        _assertProposal(go, false, true, deadline);
+
+        _accept(go, black);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Finished), "game finished");
+        _assertProposal(go, true, true, deadline);
+    }
+
+    function test_ScoringStateIsEmptyFromADisputeOn() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        _accept(go, black);
+        _assertProposal(go, true, false, go.scoringDeadline());
+
+        vm.prank(white);
+        go.disputeScore();
+        _assertNoProposal(go);
+
+        _pass(go, white);
+        _pass(go, black);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Finished), "game finished");
+        _assertNoProposal(go);
+    }
+
+    function test_ScoringStateKeepsTheProposalAfterResignation() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        uint256 deadline = go.scoringDeadline();
+
+        vm.prank(white);
+        go.resign();
+        _assertProposal(go, false, false, deadline);
+    }
+
+    /// @dev Stones on both sides of point 256, where the dead mask changes word.
+    function test_ScoringStateMatchesProposedDead() public {
+        Go go = _deploy();
+        // White seals the bottom-right 2x2 pocket around a dead black stone at (17,17)
+        _play(go, black, 17, 17);
+        _play(go, white, 16, 18);
+        _play(go, black, 2, 0);
+        _play(go, white, 16, 17);
+        _play(go, black, 2, 1);
+        _play(go, white, 16, 16);
+        _play(go, black, 2, 2);
+        _play(go, white, 17, 16);
+        _play(go, black, 1, 2);
+        _play(go, white, 18, 16);
+        _play(go, black, 0, 2);
+        _play(go, white, 1, 1);
+        _pass(go, black);
+        _pass(go, white);
+
+        Go.ScoringState memory state = go.getScoringState();
+        assertTrue(state.dead[1 * 19 + 1], "white stone at (1,1) dead");
+        assertTrue(state.dead[17 * 19 + 17], "black stone at (17,17) dead");
+        for (uint256 p; p < 361; p++) {
+            assertEq(state.dead[p], go.proposedDead(p % 19, p / 19), "same as proposedDead()");
+        }
+    }
+
     // ---- Test 9: timeout finalization by anyone ----
     function test_TimeoutFinalizationByAnyone() public {
         Go go = _deploy();
