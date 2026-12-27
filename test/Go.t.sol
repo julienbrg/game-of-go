@@ -540,6 +540,213 @@ contract GoTest is Test {
         _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout);
     }
 
+    // ---- Test 16: offers to cancel or draw ----
+    function _offer(Go go, address player, Go.Offer kind) internal {
+        vm.expectEmit(address(go));
+        emit Go.OfferMade(player, kind);
+        vm.prank(player);
+        go.makeOffer(kind);
+    }
+
+    function _assertOffers(Go go, Go.Offer blackOffer, Go.Offer whiteOffer) internal view {
+        assertEq(uint256(go.blackOffer()), uint256(blackOffer), "black offer");
+        assertEq(uint256(go.whiteOffer()), uint256(whiteOffer), "white offer");
+        Go.GameState memory state = go.getGameState();
+        assertEq(uint256(state.blackOffer), uint256(blackOffer), "black offer in game state");
+        assertEq(uint256(state.whiteOffer), uint256(whiteOffer), "white offer in game state");
+    }
+
+    function test_EitherPlayerMakesReplacesAndWithdrawsAnOffer() public {
+        Go go = _deploy();
+        uint256 deadline = go.turnDeadline();
+        skip(1 hours);
+
+        _offer(go, white, Go.Offer.Cancel);
+        _assertOffers(go, Go.Offer.None, Go.Offer.Cancel);
+        _offer(go, black, Go.Offer.Draw);
+        _assertOffers(go, Go.Offer.Draw, Go.Offer.Cancel);
+        _offer(go, white, Go.Offer.Draw);
+        _assertOffers(go, Go.Offer.Draw, Go.Offer.Draw);
+
+        vm.expectEmit(address(go));
+        emit Go.OfferWithdrawn(black);
+        vm.prank(black);
+        go.withdrawOffer();
+        _assertOffers(go, Go.Offer.None, Go.Offer.Draw);
+        vm.prank(white);
+        go.withdrawOffer();
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Playing), "offers don't end the game");
+        assertEq(go.turn(), black, "offers don't change the turn");
+        _assertClock(go, deadline);
+    }
+
+    function test_InvalidOffersAndWithdrawals() public {
+        Go go = _deploy();
+        vm.prank(stranger);
+        vm.expectRevert(Go.NotAPlayer.selector);
+        go.makeOffer(Go.Offer.Draw);
+
+        vm.prank(black);
+        vm.expectRevert(Go.NoSuchOffer.selector);
+        go.makeOffer(Go.Offer.None);
+
+        _offer(go, black, Go.Offer.Draw);
+        vm.prank(stranger);
+        vm.expectRevert(Go.NotAPlayer.selector);
+        go.withdrawOffer();
+        vm.prank(white);
+        vm.expectRevert(Go.NoSuchOffer.selector);
+        go.withdrawOffer();
+        _assertOffers(go, Go.Offer.Draw, Go.Offer.None);
+    }
+
+    function test_OffersLapseOnMovePassScoringAndDispute() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, white, Go.Offer.Cancel);
+        _play(go, black, 3, 3);
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, white, Go.Offer.Cancel);
+        _pass(go, white);
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, white, Go.Offer.Cancel);
+        _pass(go, black);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Scoring), "scoring");
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, white, Go.Offer.Cancel);
+        _accept(go, black);
+        _assertOffers(go, Go.Offer.Draw, Go.Offer.Cancel);
+        vm.prank(white);
+        go.disputeScore();
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+    }
+
+    function _expectAcceptReverts(Go go, address player, Go.Offer kind, bytes4 selector) internal {
+        vm.prank(player);
+        vm.expectRevert(selector);
+        go.acceptOffer(kind);
+    }
+
+    function _acceptOffer(Go go, address player, Go.Offer kind, Go.Result result) internal {
+        vm.expectEmit(address(go));
+        emit Go.OfferAccepted(player, kind);
+        _expectGameEnded(go, result, Go.EndReason.Agreement, 0, 0);
+        vm.prank(player);
+        go.acceptOffer(kind);
+        _assertEnded(go, result, Go.EndReason.Agreement);
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+        _assertClock(go, 0);
+    }
+
+    function test_DrawByAgreement() public {
+        Go go = _deploy();
+        _play(go, black, 3, 3);
+        _offer(go, black, Go.Offer.Draw);
+        _acceptOffer(go, white, Go.Offer.Draw, Go.Result.Draw);
+    }
+
+    function test_CancelByAgreement() public {
+        Go go = _deploy();
+        _offer(go, white, Go.Offer.Cancel);
+        _acceptOffer(go, black, Go.Offer.Cancel, Go.Result.Canceled);
+    }
+
+    function test_AgreementDuringScoring() public {
+        Go go = _deploy();
+        _placeAlternating(go);
+        _pass(go, black);
+        _pass(go, white);
+        _offer(go, white, Go.Offer.Draw);
+        _acceptOffer(go, black, Go.Offer.Draw, Go.Result.Draw);
+
+        vm.warp(go.scoringDeadline() + 1);
+        vm.expectRevert(Go.NotInScoringPhase.selector);
+        go.finalizeScore();
+    }
+
+    function test_LateAcceptanceCountsUntilTheGameIsEnded() public {
+        Go go = _deploy();
+        _offer(go, white, Go.Offer.Draw);
+        vm.warp(go.turnDeadline() + 1);
+        _acceptOffer(go, black, Go.Offer.Draw, Go.Result.Draw);
+
+        Go go2 = _deploy();
+        _offer(go2, white, Go.Offer.Draw);
+        vm.warp(go2.turnDeadline() + 1);
+        go2.claimTimeout();
+        _expectAcceptReverts(go2, black, Go.Offer.Draw, Go.GameNotActive.selector);
+    }
+
+    function test_OnlyTheOpponentAccepts() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        _expectAcceptReverts(go, black, Go.Offer.Draw, Go.NoSuchOffer.selector);
+        _expectAcceptReverts(go, stranger, Go.Offer.Draw, Go.NotAPlayer.selector);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Playing), "game goes on");
+    }
+
+    function test_AcceptingRequiresTheStandingKind() public {
+        Go go = _deploy();
+        _expectAcceptReverts(go, white, Go.Offer.None, Go.NoSuchOffer.selector);
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, black, Go.Offer.Cancel);
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+        _expectAcceptReverts(go, white, Go.Offer.None, Go.NoSuchOffer.selector);
+        _acceptOffer(go, white, Go.Offer.Cancel, Go.Result.Canceled);
+    }
+
+    function test_WithdrawnOrLapsedOfferCannotBeAccepted() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        vm.prank(black);
+        go.withdrawOffer();
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+
+        _offer(go, black, Go.Offer.Draw);
+        _play(go, black, 3, 3);
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.NoSuchOffer.selector);
+    }
+
+    function test_CrossingOffersWaitForAnAcceptance() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        _offer(go, white, Go.Offer.Draw);
+        assertEq(uint256(go.phase()), uint256(Go.Phase.Playing), "same offers don't end the game");
+        _acceptOffer(go, black, Go.Offer.Draw, Go.Result.Draw);
+
+        Go go2 = _deploy();
+        _offer(go2, black, Go.Offer.Draw);
+        _offer(go2, white, Go.Offer.Cancel);
+        _expectAcceptReverts(go2, black, Go.Offer.Draw, Go.NoSuchOffer.selector);
+        _acceptOffer(go2, black, Go.Offer.Cancel, Go.Result.Canceled);
+    }
+
+    function test_NoOffersOnceTheGameIsFinished() public {
+        Go go = _deploy();
+        _offer(go, black, Go.Offer.Draw);
+        vm.prank(white);
+        go.resign();
+        _assertOffers(go, Go.Offer.None, Go.Offer.None);
+
+        vm.prank(black);
+        vm.expectRevert(Go.GameNotActive.selector);
+        go.makeOffer(Go.Offer.Draw);
+        vm.prank(black);
+        vm.expectRevert(Go.GameNotActive.selector);
+        go.withdrawOffer();
+        _expectAcceptReverts(go, white, Go.Offer.Draw, Go.GameNotActive.selector);
+    }
+
     // ---- Gas sanity ----
     function test_GasSanity() public {
         uint256 gasBefore = gasleft();

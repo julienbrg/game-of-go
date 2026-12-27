@@ -37,6 +37,8 @@ pragma solidity ^0.8.39;
  *           This guarantees termination even in positions (such as seki)
  *           that no static analysis can classify correctly.
  *         - Either player may resign at any time before the game is finished.
+ *         - Either player may offer to cancel the game or call it a draw; it
+ *           ends if the opponent accepts before the next move, pass or dispute.
  *
  * @dev The board is packed into three uint256 words (2 bits per point).
  *      All rule processing (flood fills, captures, influence, scoring) runs
@@ -58,6 +60,7 @@ contract Go {
     error Occupied();
     error SuicideForbidden();
     error KoViolation();
+    error NoSuchOffer();
 
     // ---------------------------------------------------------------------
     // Constants
@@ -108,14 +111,23 @@ contract Go {
     enum Result {
         None,
         BlackWins,
-        WhiteWins
+        WhiteWins,
+        Draw,
+        Canceled
     }
 
     enum EndReason {
         None,
         Score,
         Resignation,
-        Timeout
+        Timeout,
+        Agreement
+    }
+
+    enum Offer {
+        None,
+        Cancel,
+        Draw
     }
 
     enum MoveError {
@@ -139,6 +151,8 @@ contract Go {
         uint256 deadline;
         EndReason reason;
         uint256 turnDeadline;
+        Offer blackOffer;
+        Offer whiteOffer;
     }
 
     // ---------------------------------------------------------------------
@@ -167,6 +181,10 @@ contract Go {
     bool public disputed;
     /// @notice Time the player to move has to act by (0 unless phase == Playing)
     uint40 public turnDeadline;
+    /// @notice Black's standing offer to end the game without a winner
+    Offer public blackOffer;
+    /// @notice White's standing offer to end the game without a winner
+    Offer public whiteOffer;
 
     /// @notice Total moves made (plays and passes)
     uint256 public moveCount;
@@ -211,6 +229,9 @@ contract Go {
     event ScoreAccepted(address indexed player);
     event ScoreDisputed(address indexed player);
     event Resigned(address indexed player);
+    event OfferMade(address indexed player, Offer kind);
+    event OfferWithdrawn(address indexed player);
+    event OfferAccepted(address indexed player, Offer kind);
     event GameEnded(Result result, EndReason reason, int256 blackScoreX2, int256 whiteScoreX2);
 
     // ---------------------------------------------------------------------
@@ -303,8 +324,7 @@ contract Go {
      *         even when it is not the caller's turn.
      */
     function resign() external {
-        if (phase == Phase.Finished) revert GameNotActive();
-        if (msg.sender != black && msg.sender != white) revert NotAPlayer();
+        _requirePlayerInGame();
 
         emit Resigned(msg.sender);
         _endGame(msg.sender == black ? Result.WhiteWins : Result.BlackWins, EndReason.Resignation);
@@ -319,6 +339,52 @@ contract Go {
         if (phase != Phase.Playing) revert GameNotActive();
         if (block.timestamp <= turnDeadline) revert MoveTimeNotElapsed();
         _endGame(turn == black ? Result.WhiteWins : Result.BlackWins, EndReason.Timeout);
+    }
+
+    // ---------------------------------------------------------------------
+    // Player actions — agreement
+    // ---------------------------------------------------------------------
+
+    /**
+     * @notice Offer the opponent to cancel the game or call it a draw. Allowed
+     *         at any time before the game finishes, even when it is not the
+     *         caller's turn. Replaces the caller's previous offer, and lapses
+     *         on the next move, pass or dispute by either player. The move
+     *         clock keeps running.
+     */
+    function makeOffer(Offer kind) external {
+        _requirePlayerInGame();
+        if (kind == Offer.None) revert NoSuchOffer();
+
+        _setOffer(kind);
+        emit OfferMade(msg.sender, kind);
+    }
+
+    /**
+     * @notice Withdraw the caller's standing offer.
+     */
+    function withdrawOffer() external {
+        _requirePlayerInGame();
+        if ((msg.sender == black ? blackOffer : whiteOffer) == Offer.None) revert NoSuchOffer();
+
+        _setOffer(Offer.None);
+        emit OfferWithdrawn(msg.sender);
+    }
+
+    /**
+     * @notice Accept the opponent's standing offer, which ends the game
+     *         without a winner. Reverts unless the offer is of the given kind,
+     *         so that it can't be swapped for another before being accepted.
+     *         Like a late move, an acceptance past the turn or scoring deadline
+     *         still counts until someone ends the game.
+     */
+    function acceptOffer(Offer kind) external {
+        _requirePlayerInGame();
+        Offer standing = msg.sender == black ? whiteOffer : blackOffer;
+        if (kind == Offer.None || kind != standing) revert NoSuchOffer();
+
+        emit OfferAccepted(msg.sender, kind);
+        _endGame(kind == Offer.Draw ? Result.Draw : Result.Canceled, EndReason.Agreement);
     }
 
     // ---------------------------------------------------------------------
@@ -450,6 +516,8 @@ contract Go {
         state.deadline = scoringDeadline;
         state.reason = endReason;
         state.turnDeadline = turnDeadline;
+        state.blackOffer = blackOffer;
+        state.whiteOffer = whiteOffer;
     }
 
     // ---------------------------------------------------------------------
@@ -555,6 +623,7 @@ contract Go {
     function _proposeScore() private {
         phase = Phase.Scoring;
         turnDeadline = 0;
+        _clearOffers();
         scoringDeadline = block.timestamp + SCORING_WINDOW;
 
         uint256[3] memory b = board;
@@ -595,6 +664,7 @@ contract Go {
     function _endGame(Result outcome, EndReason reason) private {
         phase = Phase.Finished;
         turnDeadline = 0;
+        _clearOffers();
         result = outcome;
         endReason = reason;
 
@@ -928,7 +998,26 @@ contract Go {
         uint256 deadline = block.timestamp + moveTimeLimit;
         turn = player;
         turnDeadline = uint40(deadline);
+        _clearOffers();
         emit TurnStarted(player, deadline);
+    }
+
+    /// @dev Records the caller's offer.
+    function _setOffer(Offer kind) private {
+        if (msg.sender == black) blackOffer = kind;
+        else whiteOffer = kind;
+    }
+
+    /// @dev Both offers lapse whenever play moves on or the game ends.
+    function _clearOffers() private {
+        blackOffer = Offer.None;
+        whiteOffer = Offer.None;
+    }
+
+    /// @dev Reverts if the game is finished or the caller is not a player.
+    function _requirePlayerInGame() private view {
+        if (phase == Phase.Finished) revert GameNotActive();
+        if (msg.sender != black && msg.sender != white) revert NotAPlayer();
     }
 
     /// @dev Reverts unless play is active and the caller is on move.

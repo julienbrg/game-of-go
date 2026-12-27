@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests of seki positions, crowded boards played through to scoring, move legality and liberties on random boards, and gas ceilings: 2.5M for a move and 5.5M for the scoring pass
 - Reason a game ended, score or resignation: `endReason()`, also in `getGameState()` and the `GameEnded` event
 - Move clock: a time limit per move set at deployment, from 5 minutes to 30 days (3 days by default in the deployment script), `turnDeadline()`, the `TurnStarted` event, and `claimTimeout()` to end the game once the limit has elapsed
+- Cancel and draw by agreement: `makeOffer()`, `withdrawOffer()` and `acceptOffer()`, the `Draw` and `Canceled` results, the `Agreement` end reason, and the standing offers in `blackOffer()`, `whiteOffer()` and `getGameState()`
 
 ### Changed
 
