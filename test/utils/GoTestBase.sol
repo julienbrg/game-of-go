@@ -14,6 +14,7 @@ abstract contract GoTestBase is Test {
     uint256 constant WIDTH = 19;
     uint256 constant BOARD_SIZE = 361;
     uint256 constant MOVE_TIME_LIMIT = 3 days;
+    uint256 constant KOMI_X2 = 15;
 
     /// @dev Just above the most expensive scoring pass found, of 5.0M gas
     uint256 constant SCORING_GAS_CEILING = 5_500_000;
@@ -25,9 +26,13 @@ abstract contract GoTestBase is Test {
     address black = makeAddr("black");
     address white = makeAddr("white");
 
+    function _newGame() internal returns (Go) {
+        return new Go(black, white, Go.Options({moveTimeLimit: MOVE_TIME_LIMIT, komiX2: KOMI_X2, handicap: 0}));
+    }
+
     /// @dev A new game whose board, in storage slots 0 to 2, is set to `b`.
     function _gameWith(uint256[3] memory b) internal returns (Go go) {
-        go = new Go(black, white, MOVE_TIME_LIMIT);
+        go = _newGame();
         for (uint256 i; i < 3; i++) {
             vm.store(address(go), bytes32(i), bytes32(b[i]));
         }

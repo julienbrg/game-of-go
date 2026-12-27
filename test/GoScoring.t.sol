@@ -79,7 +79,7 @@ contract GoScoringTest is GoTestBase {
         _scoringGas(go);
 
         assertEq(go.proposedBlackScoreX2(), int256(blackArea * 2), "black score");
-        assertEq(go.proposedWhiteScoreX2(), int256(whiteArea * 2 + go.KOMI_X2()), "white score");
+        assertEq(go.proposedWhiteScoreX2(), int256(whiteArea * 2 + go.komiX2()), "white score");
         for (uint256 p; p < BOARD_SIZE; p++) {
             bool dead = (mask[p >> 8] >> (p & 255)) & 1 == 1;
             assertEq(go.proposedDead(p % WIDTH, p / WIDTH), dead, "dead stone");
@@ -92,7 +92,7 @@ contract GoScoringTest is GoTestBase {
     }
 
     function _playRandomGame(uint256 moves, uint256 seed) internal returns (Go go) {
-        go = new Go(black, white, MOVE_TIME_LIMIT);
+        go = _newGame();
         uint256 played;
         for (uint256 nonce; played < moves; nonce++) {
             uint256 p = uint256(keccak256(abi.encode(seed, nonce))) % BOARD_SIZE;

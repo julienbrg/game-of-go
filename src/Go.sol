@@ -11,6 +11,9 @@ pragma solidity ^0.8.39;
  *
  *         Core rules (Tromp-Taylor mechanics):
  *         - Black moves first, players alternate; passing is allowed.
+ *         - In a handicap game, Black starts with 2 to 9 stones on the
+ *           traditional star points and White moves first. White gets no
+ *           compensation for them other than the komi chosen for the game.
  *         - A move places a stone on an empty point; opposing groups left
  *           without liberties are removed first, then the played stone's own
  *           group must have a liberty (suicide is forbidden).
@@ -26,7 +29,7 @@ pragma solidity ^0.8.39;
  *           5/21 dilation-erosion influence): chains sitting in opponent
  *           influence are marked dead. It removes them and computes an area
  *           score (stones + empty regions bordered exclusively by one color)
- *           with 7.5 komi for White.
+ *           plus komi for White, set per game. Equal scores are a draw.
  *         - Either player may ACCEPT the verdict; both acceptances finalize
  *           immediately. If neither disputes within SCORING_WINDOW, anyone
  *           may finalize the verdict.
@@ -70,8 +73,10 @@ contract Go {
     uint256 public constant WIDTH = 19;
     /// @notice Total number of intersections
     uint256 public constant BOARD_SIZE = WIDTH * WIDTH; // 361
-    /// @notice Komi awarded to White, in half-points (15 = 7.5 points)
-    uint256 public constant KOMI_X2 = 15;
+    /// @notice Highest komi a game can be created with, in half-points (50 points)
+    uint256 public constant MAX_KOMI_X2 = 100;
+    /// @notice Most handicap stones a game can be created with
+    uint256 public constant MAX_HANDICAP = 9;
     /// @notice Time players have to accept or dispute the automatic verdict
     uint256 public constant SCORING_WINDOW = 24 hours;
     /// @notice Shortest time limit per move a game can be created with
@@ -137,6 +142,14 @@ contract Go {
         Ko
     }
 
+    /// @dev Settings of a game: time limit per move in seconds, komi in
+    ///      half-points, and handicap stones (0, or 2 to MAX_HANDICAP)
+    struct Options {
+        uint256 moveTimeLimit;
+        uint256 komiX2;
+        uint256 handicap;
+    }
+
     /// @dev Return value of getGameState()
     struct GameState {
         uint8[361] cells;
@@ -169,12 +182,16 @@ contract Go {
     // Storage
     // ---------------------------------------------------------------------
 
-    /// @notice Address playing Black (moves first)
+    /// @notice Address playing Black (moves first, unless there is a handicap)
     address public immutable black;
     /// @notice Address playing White
     address public immutable white;
     /// @notice Time a player has to play or pass, in seconds
     uint256 public immutable moveTimeLimit;
+    /// @notice Komi awarded to White, in half-points (15 = 7.5 points)
+    uint256 public immutable komiX2;
+    /// @notice Black stones on the board at the start (White moves first if any)
+    uint256 public immutable handicap;
 
     /// @dev Packed board: 2 bits per intersection, 128 intersections per word
     uint256[3] private board;
@@ -248,23 +265,29 @@ contract Go {
     // Constructor
     // ---------------------------------------------------------------------
 
-    constructor(address _black, address _white, uint256 _moveTimeLimit) {
+    constructor(address _black, address _white, Options memory options) {
         require(_black != address(0) && _white != address(0), "zero address");
         require(_black != _white, "players must differ");
         require(
-            _moveTimeLimit >= MIN_MOVE_TIME_LIMIT && _moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
+            options.moveTimeLimit >= MIN_MOVE_TIME_LIMIT && options.moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
             "move time limit out of range"
         );
+        require(options.komiX2 <= MAX_KOMI_X2, "komi out of range");
+        require(options.handicap != 1 && options.handicap <= MAX_HANDICAP, "handicap out of range");
 
         black = _black;
         white = _white;
-        moveTimeLimit = _moveTimeLimit;
+        moveTimeLimit = options.moveTimeLimit;
+        komiX2 = options.komiX2;
+        handicap = options.handicap;
 
-        // Register the empty board so no move may ever recreate it.
-        seenPositions[_hashBoard([uint256(0), uint256(0), uint256(0)])] = true;
+        // Register the starting position so no move may ever recreate it.
+        uint256[3] memory b = _startingBoard(options.handicap);
+        board = b;
+        seenPositions[_hashBoard(b)] = true;
 
         emit GameStarted(_black, _white);
-        _startTurn(_black); // Black plays first
+        _startTurn(options.handicap == 0 ? _black : _white);
     }
 
     // ---------------------------------------------------------------------
@@ -504,7 +527,7 @@ contract Go {
     function currentScore() external view returns (int256 blackX2, int256 whiteX2) {
         uint256[3] memory b = board;
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
-        return (int256(blackArea * 2), int256(whiteArea * 2 + KOMI_X2));
+        return (int256(blackArea * 2), int256(whiteArea * 2 + komiX2));
     }
 
     /**
@@ -666,7 +689,7 @@ contract Go {
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
 
         proposedBlackScoreX2 = int256(blackArea * 2);
-        proposedWhiteScoreX2 = int256(whiteArea * 2 + KOMI_X2);
+        proposedWhiteScoreX2 = int256(whiteArea * 2 + komiX2);
 
         emit ScoreProposed(proposedBlackScoreX2, proposedWhiteScoreX2, removedCount, scoringDeadline);
     }
@@ -677,9 +700,7 @@ contract Go {
         _removeMasked(b, deadMask);
         board = b;
 
-        blackScoreX2 = proposedBlackScoreX2;
-        whiteScoreX2 = proposedWhiteScoreX2;
-        _endGame(blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins, EndReason.Score);
+        _endScored(proposedBlackScoreX2, proposedWhiteScoreX2);
     }
 
     /// @dev Ends the game scored exactly as the board stands (post-dispute path).
@@ -687,9 +708,19 @@ contract Go {
         uint256[3] memory b = board;
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
 
-        blackScoreX2 = int256(blackArea * 2);
-        whiteScoreX2 = int256(whiteArea * 2 + KOMI_X2);
-        _endGame(blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins, EndReason.Score);
+        _endScored(int256(blackArea * 2), int256(whiteArea * 2 + komiX2));
+    }
+
+    /// @dev Records the final scores and ends the game: the higher one wins,
+    ///      and equal scores, possible with a whole-number komi, are a draw.
+    function _endScored(int256 blackX2, int256 whiteX2) private {
+        blackScoreX2 = blackX2;
+        whiteScoreX2 = whiteX2;
+
+        Result outcome = Result.Draw;
+        if (blackX2 > whiteX2) outcome = Result.BlackWins;
+        else if (whiteX2 > blackX2) outcome = Result.WhiteWins;
+        _endGame(outcome, EndReason.Score);
     }
 
     /// @dev Records the outcome. Final scores must already be set.
@@ -1024,6 +1055,33 @@ contract Go {
     // ---------------------------------------------------------------------
     // Internal helpers
     // ---------------------------------------------------------------------
+
+    /**
+     * @dev The empty board, or the traditional placement of `stones` handicap
+     *      stones, as seen by Black with row 0 at the top: upper right, lower
+     *      left, lower right, upper left, then the sides (left and right, top
+     *      and bottom). The last of 5, 7 or 9 stones goes to the center.
+     */
+    function _startingBoard(uint256 stones) private pure returns (uint256[3] memory b) {
+        uint256[2][8] memory points = [
+            [uint256(15), 3],
+            [uint256(3), 15],
+            [uint256(15), 15],
+            [uint256(3), 3],
+            [uint256(3), 9],
+            [uint256(15), 9],
+            [uint256(9), 3],
+            [uint256(9), 15]
+        ];
+
+        if (stones >= 5 && stones % 2 == 1) {
+            _set(b, 9 * WIDTH + 9, BLACK);
+            stones--;
+        }
+        for (uint256 i; i < stones; i++) {
+            _set(b, points[i][1] * WIDTH + points[i][0], BLACK);
+        }
+    }
 
     /// @dev Puts `player` on move and starts their clock.
     function _startTurn(address player) private {
