@@ -89,7 +89,7 @@ contract GoGasTest is GoTestBase {
 
     function test_PlayGasInCrowdedGames() public {
         for (uint256 seed; seed < 3; seed++) {
-            Go go = new Go(black, white);
+            Go go = new Go(black, white, MOVE_TIME_LIMIT);
             uint256 maxGas = _playUntilFull(go, seed);
             console2.log("crowded game: moves, highest gas", go.moveCount(), maxGas);
             assertLt(maxGas, PLAY_GAS_CEILING);

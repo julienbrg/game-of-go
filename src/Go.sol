@@ -14,6 +14,9 @@ pragma solidity ^0.8.39;
  *         - A move places a stone on an empty point; opposing groups left
  *           without liberties are removed first, then the played stone's own
  *           group must have a liberty (suicide is forbidden).
+ *         - Each move has a time limit, set per game. Once it has elapsed,
+ *           anyone may end the game in favor of the player who was waiting;
+ *           until someone does, a late move still counts.
  *         - Positional superko: no move may recreate any previous whole-board
  *           position (subsumes the simple ko rule).
  *
@@ -50,6 +53,7 @@ contract Go {
     error GameNotActive();
     error NotInScoringPhase();
     error ScoringWindowStillOpen();
+    error MoveTimeNotElapsed();
     error OffBoard();
     error Occupied();
     error SuicideForbidden();
@@ -67,6 +71,10 @@ contract Go {
     uint256 public constant KOMI_X2 = 15;
     /// @notice Time players have to accept or dispute the automatic verdict
     uint256 public constant SCORING_WINDOW = 24 hours;
+    /// @notice Shortest time limit per move a game can be created with
+    uint256 public constant MIN_MOVE_TIME_LIMIT = 5 minutes;
+    /// @notice Longest time limit per move a game can be created with
+    uint256 public constant MAX_MOVE_TIME_LIMIT = 30 days;
 
     /// @dev Bouzy influence parameters (5 dilations, 21 erosions, seed 32)
     uint256 private constant INFLUENCE_SEED = 32;
@@ -106,7 +114,8 @@ contract Go {
     enum EndReason {
         None,
         Score,
-        Resignation
+        Resignation,
+        Timeout
     }
 
     enum MoveError {
@@ -129,6 +138,7 @@ contract Go {
         bool wasDisputed;
         uint256 deadline;
         EndReason reason;
+        uint256 turnDeadline;
     }
 
     // ---------------------------------------------------------------------
@@ -139,6 +149,8 @@ contract Go {
     address public immutable black;
     /// @notice Address playing White
     address public immutable white;
+    /// @notice Time a player has to play or pass, in seconds
+    uint256 public immutable moveTimeLimit;
 
     /// @dev Packed board: 2 bits per intersection, 128 intersections per word
     uint256[3] private board;
@@ -153,6 +165,8 @@ contract Go {
     EndReason public endReason;
     /// @notice True once a scoring verdict has been disputed (once per game)
     bool public disputed;
+    /// @notice Time the player to move has to act by (0 unless phase == Playing)
+    uint40 public turnDeadline;
 
     /// @notice Total moves made (plays and passes)
     uint256 public moveCount;
@@ -189,6 +203,7 @@ contract Go {
     // ---------------------------------------------------------------------
 
     event GameStarted(address indexed black, address indexed white);
+    event TurnStarted(address indexed player, uint256 deadline);
     event Move(address indexed player, uint256 x, uint256 y, uint256 moveNumber);
     event Pass(address indexed player, uint256 moveNumber);
     event Capture(address indexed player, uint256 count);
@@ -202,18 +217,23 @@ contract Go {
     // Constructor
     // ---------------------------------------------------------------------
 
-    constructor(address _black, address _white) {
+    constructor(address _black, address _white, uint256 _moveTimeLimit) {
         require(_black != address(0) && _white != address(0), "zero address");
         require(_black != _white, "players must differ");
+        require(
+            _moveTimeLimit >= MIN_MOVE_TIME_LIMIT && _moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
+            "move time limit out of range"
+        );
 
         black = _black;
         white = _white;
-        turn = _black; // Black plays first
+        moveTimeLimit = _moveTimeLimit;
 
         // Register the empty board so no move may ever recreate it.
         seenPositions[_hashBoard([uint256(0), uint256(0), uint256(0)])] = true;
 
         emit GameStarted(_black, _white);
+        _startTurn(_black); // Black plays first
     }
 
     // ---------------------------------------------------------------------
@@ -250,9 +270,8 @@ contract Go {
 
         lastMoveWasPass = false;
         moveCount++;
-        turn = msg.sender == black ? white : black;
-
         emit Move(msg.sender, x, y, moveCount);
+        _startTurn(msg.sender == black ? white : black);
     }
 
     /**
@@ -275,7 +294,7 @@ contract Go {
             }
         } else {
             lastMoveWasPass = true;
-            turn = msg.sender == black ? white : black;
+            _startTurn(msg.sender == black ? white : black);
         }
     }
 
@@ -289,6 +308,17 @@ contract Go {
 
         emit Resigned(msg.sender);
         _endGame(msg.sender == black ? Result.WhiteWins : Result.BlackWins, EndReason.Resignation);
+    }
+
+    /**
+     * @notice End the game in favor of the player who is waiting, once the
+     *         player to move has run out of time. Callable by anyone. A late
+     *         move or pass still counts as long as nobody has called this.
+     */
+    function claimTimeout() external {
+        if (phase != Phase.Playing) revert GameNotActive();
+        if (block.timestamp <= turnDeadline) revert MoveTimeNotElapsed();
+        _endGame(turn == black ? Result.WhiteWins : Result.BlackWins, EndReason.Timeout);
     }
 
     // ---------------------------------------------------------------------
@@ -325,7 +355,7 @@ contract Go {
 
     /**
      * @notice Reject the proposed verdict and resume play, with the disputer
-     *         to move. Only one dispute is possible per game: when the game
+     *         to move and a new move clock. Only one dispute is possible per game: when the game
      *         next ends by two passes it is scored exactly as the board
      *         stands, so contested stones must actually be captured.
      */
@@ -342,9 +372,9 @@ contract Go {
         delete deadMask;
         lastMoveWasPass = false;
         phase = Phase.Playing;
-        turn = msg.sender;
 
         emit ScoreDisputed(msg.sender);
+        _startTurn(msg.sender);
     }
 
     // ---------------------------------------------------------------------
@@ -419,6 +449,7 @@ contract Go {
         state.wasDisputed = disputed;
         state.deadline = scoringDeadline;
         state.reason = endReason;
+        state.turnDeadline = turnDeadline;
     }
 
     // ---------------------------------------------------------------------
@@ -523,6 +554,7 @@ contract Go {
     /// @dev Enters the Scoring phase with an automatic dead-stone verdict.
     function _proposeScore() private {
         phase = Phase.Scoring;
+        turnDeadline = 0;
         scoringDeadline = block.timestamp + SCORING_WINDOW;
 
         uint256[3] memory b = board;
@@ -562,6 +594,7 @@ contract Go {
     /// @dev Records the outcome. Final scores must already be set.
     function _endGame(Result outcome, EndReason reason) private {
         phase = Phase.Finished;
+        turnDeadline = 0;
         result = outcome;
         endReason = reason;
 
@@ -889,6 +922,14 @@ contract Go {
     // ---------------------------------------------------------------------
     // Internal helpers
     // ---------------------------------------------------------------------
+
+    /// @dev Puts `player` on move and starts their clock.
+    function _startTurn(address player) private {
+        uint256 deadline = block.timestamp + moveTimeLimit;
+        turn = player;
+        turnDeadline = uint40(deadline);
+        emit TurnStarted(player, deadline);
+    }
 
     /// @dev Reverts unless play is active and the caller is on move.
     function _requireOnMove() private view {

@@ -5,6 +5,8 @@ import {Test, console2} from "forge-std/Test.sol";
 import {Go} from "../src/Go.sol";
 
 contract GoTest is Test {
+    uint256 constant MOVE_TIME_LIMIT = 3 days;
+
     address black;
     address white;
     address stranger;
@@ -16,7 +18,7 @@ contract GoTest is Test {
     }
 
     function _deploy() internal returns (Go) {
-        return new Go(black, white);
+        return new Go(black, white, MOVE_TIME_LIMIT);
     }
 
     function _play(Go go, address player, uint256 x, uint256 y) internal {
@@ -415,6 +417,127 @@ contract GoTest is Test {
         assertEq(go.capturedByBlack(), 2, "two-stone group captured");
         assertEq(go.stateAt(1, 1), 0, "two-stone group captured");
         assertEq(go.stateAt(2, 1), 0, "two-stone group captured");
+    }
+
+    // ---- Test 15: move clock ----
+    function test_MoveTimeLimitIsReadable() public {
+        assertEq(_deploy().moveTimeLimit(), MOVE_TIME_LIMIT, "limit given at deployment");
+        assertEq(new Go(black, white, 5 minutes).moveTimeLimit(), 5 minutes, "shortest limit");
+        assertEq(new Go(black, white, 30 days).moveTimeLimit(), 30 days, "longest limit");
+    }
+
+    function test_MoveTimeLimitOutOfRange() public {
+        vm.expectRevert("move time limit out of range");
+        new Go(black, white, 5 minutes - 1);
+
+        vm.expectRevert("move time limit out of range");
+        new Go(black, white, 30 days + 1);
+    }
+
+    function _expectTurnStarted(Go go, address player) internal {
+        vm.expectEmit(address(go));
+        emit Go.TurnStarted(player, block.timestamp + MOVE_TIME_LIMIT);
+    }
+
+    function _assertClock(Go go, uint256 deadline) internal view {
+        assertEq(go.turnDeadline(), deadline, "turn deadline");
+        assertEq(go.getGameState().turnDeadline, deadline, "turn deadline in game state");
+    }
+
+    function test_ClockStartsAtDeploymentAndRestartsEachTurn() public {
+        vm.expectEmit(vm.computeCreateAddress(address(this), vm.getNonce(address(this))));
+        emit Go.TurnStarted(black, block.timestamp + MOVE_TIME_LIMIT);
+        Go go = _deploy();
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+
+        skip(1 hours);
+        _expectTurnStarted(go, white);
+        _play(go, black, 3, 3);
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+
+        skip(1 hours);
+        _expectTurnStarted(go, black);
+        _pass(go, white);
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+    }
+
+    function test_ClockStopsDuringScoringAndRestartsOnDispute() public {
+        Go go = _deploy();
+        _pass(go, black);
+        _pass(go, white);
+        _assertClock(go, 0);
+
+        skip(1 hours);
+        _expectTurnStarted(go, white);
+        vm.prank(white);
+        go.disputeScore();
+        _assertClock(go, block.timestamp + MOVE_TIME_LIMIT);
+
+        _pass(go, white);
+        _pass(go, black);
+        _assertClock(go, 0);
+    }
+
+    function test_ClaimTimeoutRevertsUntilDeadlineHasPassed() public {
+        Go go = _deploy();
+        vm.warp(go.turnDeadline());
+        vm.prank(white);
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+
+        skip(1);
+        _expectGameEnded(go, Go.Result.WhiteWins, Go.EndReason.Timeout, 0, 0);
+        vm.prank(white);
+        go.claimTimeout();
+        _assertEnded(go, Go.Result.WhiteWins, Go.EndReason.Timeout);
+        _assertClock(go, 0);
+
+        vm.expectRevert(Go.GameNotActive.selector);
+        go.claimTimeout();
+    }
+
+    function test_ClaimTimeoutByAnyoneAgainstWhite() public {
+        Go go = _deploy();
+        _play(go, black, 3, 3);
+        vm.warp(go.turnDeadline() + 1);
+
+        _expectGameEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout, 0, 0);
+        vm.prank(stranger);
+        go.claimTimeout();
+        _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout);
+    }
+
+    function test_LateMoveCountsUntilTimeoutIsClaimed() public {
+        Go go = _deploy();
+        vm.warp(go.turnDeadline() + 1);
+        _play(go, black, 3, 3);
+        assertEq(go.stateAt(3, 3), 1, "late move played");
+
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+
+        vm.warp(go.turnDeadline() + 1);
+        _pass(go, white);
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+    }
+
+    function test_ClaimTimeoutAroundDispute() public {
+        Go go = _deploy();
+        _pass(go, black);
+        _pass(go, white);
+        skip(MOVE_TIME_LIMIT + 1);
+        vm.expectRevert(Go.GameNotActive.selector);
+        go.claimTimeout();
+
+        vm.prank(white);
+        go.disputeScore();
+        vm.expectRevert(Go.MoveTimeNotElapsed.selector);
+        go.claimTimeout();
+
+        vm.warp(go.turnDeadline() + 1);
+        go.claimTimeout();
+        _assertEnded(go, Go.Result.BlackWins, Go.EndReason.Timeout);
     }
 
     // ---- Gas sanity ----

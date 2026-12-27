@@ -13,6 +13,7 @@ import {Go} from "../../src/Go.sol";
 abstract contract GoTestBase is Test {
     uint256 constant WIDTH = 19;
     uint256 constant BOARD_SIZE = 361;
+    uint256 constant MOVE_TIME_LIMIT = 3 days;
 
     /// @dev Just above the most expensive scoring pass found, of 5.0M gas
     uint256 constant SCORING_GAS_CEILING = 5_500_000;
@@ -26,7 +27,7 @@ abstract contract GoTestBase is Test {
 
     /// @dev A new game whose board, in storage slots 0 to 2, is set to `b`.
     function _gameWith(uint256[3] memory b) internal returns (Go go) {
-        go = new Go(black, white);
+        go = new Go(black, white, MOVE_TIME_LIMIT);
         for (uint256 i; i < 3; i++) {
             vm.store(address(go), bytes32(i), bytes32(b[i]));
         }
