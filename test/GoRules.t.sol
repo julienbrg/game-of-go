@@ -209,7 +209,7 @@ contract GoRulesTest is GoTestBase {
 
     /// @dev Plays until the board is full but for eyes and both players pass.
     function _playCrowdedGame(uint256 seed) internal returns (Go go) {
-        go = new Go(black, white);
+        go = new Go(black, white, MOVE_TIME_LIMIT);
         _playUntilFull(go, seed);
         assertEq(uint256(go.phase()), uint256(Go.Phase.Scoring));
 

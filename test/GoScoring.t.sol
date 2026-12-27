@@ -92,7 +92,7 @@ contract GoScoringTest is GoTestBase {
     }
 
     function _playRandomGame(uint256 moves, uint256 seed) internal returns (Go go) {
-        go = new Go(black, white);
+        go = new Go(black, white, MOVE_TIME_LIMIT);
         uint256 played;
         for (uint256 nonce; played < moves; nonce++) {
             uint256 p = uint256(keccak256(abi.encode(seed, nonce))) % BOARD_SIZE;

@@ -67,6 +67,10 @@ contract Go {
     uint256 public constant KOMI_X2 = 15;
     /// @notice Time players have to accept or dispute the automatic verdict
     uint256 public constant SCORING_WINDOW = 24 hours;
+    /// @notice Shortest time limit per move a game can be created with
+    uint256 public constant MIN_MOVE_TIME_LIMIT = 5 minutes;
+    /// @notice Longest time limit per move a game can be created with
+    uint256 public constant MAX_MOVE_TIME_LIMIT = 30 days;
 
     /// @dev Bouzy influence parameters (5 dilations, 21 erosions, seed 32)
     uint256 private constant INFLUENCE_SEED = 32;
@@ -139,6 +143,8 @@ contract Go {
     address public immutable black;
     /// @notice Address playing White
     address public immutable white;
+    /// @notice Time a player has to play or pass, in seconds
+    uint256 public immutable moveTimeLimit;
 
     /// @dev Packed board: 2 bits per intersection, 128 intersections per word
     uint256[3] private board;
@@ -202,12 +208,17 @@ contract Go {
     // Constructor
     // ---------------------------------------------------------------------
 
-    constructor(address _black, address _white) {
+    constructor(address _black, address _white, uint256 _moveTimeLimit) {
         require(_black != address(0) && _white != address(0), "zero address");
         require(_black != _white, "players must differ");
+        require(
+            _moveTimeLimit >= MIN_MOVE_TIME_LIMIT && _moveTimeLimit <= MAX_MOVE_TIME_LIMIT,
+            "move time limit out of range"
+        );
 
         black = _black;
         white = _white;
+        moveTimeLimit = _moveTimeLimit;
         turn = _black; // Black plays first
 
         // Register the empty board so no move may ever recreate it.
