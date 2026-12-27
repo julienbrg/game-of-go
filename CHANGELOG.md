@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Scoring proposal in one call: `getScoringState()` returns the proposed scores, the stones marked dead, the acceptances and the deadline
 - Komi and handicap set per game: `komiX2()`, from 0 to 50 points in half-points, and `handicap()`, 2 to 9 stones on the traditional star points, after which White moves first
 - `GoFactory`: open a game for a given opponent or for anyone, join or withdraw it, and list games, overall and by player. A game and its clock start when the opponent joins, and each one is a minimal proxy, with OpenZeppelin Contracts v5.7.0: opening and joining cost 1.6M gas under the Amsterdam rules, down from 20.6M for a full deployment
+- `remappings.txt`, so editors resolve the OpenZeppelin and forge-std imports as Forge does
 
 ### Changed
 
