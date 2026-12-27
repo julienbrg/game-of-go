@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity ^0.8.39;
 
-import {Test, console2} from "forge-std/Test.sol";
+import {console2} from "forge-std/Test.sol";
 import {Go} from "../src/Go.sol";
+import {GoTestBase} from "./utils/GoTestBase.sol";
 import {ReferenceScoring} from "./utils/ReferenceScoring.sol";
 
-contract GoScoringTest is Test {
-    uint256 constant WIDTH = 19;
-    uint256 constant BOARD_SIZE = 361;
-    uint256 constant GAS_CEILING = 6_000_000;
-
-    address black = makeAddr("black");
-    address white = makeAddr("white");
+contract GoScoringTest is GoTestBase {
     ReferenceScoring original = new ReferenceScoring();
 
     // ---- Same verdicts as the reference ----
@@ -32,7 +27,7 @@ contract GoScoringTest is Test {
             Go go = _playRandomGame(lengths[i], i);
             uint256 used = _scoringGas(go);
             console2.log("moves, scoring gas:", lengths[i], used);
-            assertLt(used, GAS_CEILING);
+            assertLt(used, SCORING_GAS_CEILING);
         }
     }
 
@@ -67,7 +62,7 @@ contract GoScoringTest is Test {
 
     function testFuzz_ScoringGasUnderCeiling(uint256 seed, uint256 density) public {
         Go go = _gameWith(_scattered(seed, bound(density, 0, 100)));
-        assertLt(_scoringGas(go), GAS_CEILING);
+        assertLt(_scoringGas(go), SCORING_GAS_CEILING);
     }
 
     // ---- Helpers ----
@@ -75,7 +70,7 @@ contract GoScoringTest is Test {
     function _assertUnderCeiling(string memory name, uint256[3] memory b) internal {
         uint256 used = _scoringGas(_gameWith(b));
         console2.log(name, used);
-        assertLt(used, GAS_CEILING);
+        assertLt(used, SCORING_GAS_CEILING);
     }
 
     function _assertMatchesReference(uint256[3] memory b) internal {
@@ -91,31 +86,9 @@ contract GoScoringTest is Test {
         }
     }
 
-    /// @dev Passes twice and returns the gas of the second pass, with cold
-    ///      storage and the 21,000 base cost, as in a transaction of its own.
-    function _scoringGas(Go go) internal returns (uint256) {
-        address first = go.turn();
-        vm.prank(first);
-        go.pass();
-
-        vm.cool(address(go));
-        vm.prank(first == black ? white : black);
-        uint256 gasBefore = gasleft();
-        go.pass();
-        uint256 used = gasBefore - gasleft() + 21_000;
+    function _scoringGas(Go go) internal returns (uint256 used) {
+        used = _secondPassGas(go);
         assertEq(uint256(go.phase()), uint256(Go.Phase.Scoring));
-        return used;
-    }
-
-    /// @dev A new game whose board, in storage slots 0 to 2, is set to `b`.
-    function _gameWith(uint256[3] memory b) internal returns (Go go) {
-        go = new Go(black, white);
-        for (uint256 i; i < 3; i++) {
-            vm.store(address(go), bytes32(i), bytes32(b[i]));
-        }
-        for (uint256 p; p < BOARD_SIZE; p += 40) {
-            assertEq(go.stateAt(p % WIDTH, p / WIDTH), (b[p >> 7] >> ((p & 127) << 1)) & 3, "board layout");
-        }
     }
 
     function _playRandomGame(uint256 moves, uint256 seed) internal returns (Go go) {
@@ -127,14 +100,6 @@ contract GoScoringTest is Test {
             try go.play(p % WIDTH, p / WIDTH) {
                 played++;
             } catch {}
-        }
-    }
-
-    /// @dev Stones of random colors on about `density` percent of the points.
-    function _scattered(uint256 seed, uint256 density) internal pure returns (uint256[3] memory b) {
-        for (uint256 p; p < BOARD_SIZE; p++) {
-            uint256 r = uint256(keccak256(abi.encode(seed, p)));
-            if (r % 100 < density) _put(b, p, 1 + ((r >> 128) & 1));
         }
     }
 
@@ -150,9 +115,5 @@ contract GoScoringTest is Test {
             else if (y == edge) _put(b, p, 1);
             else if (y == edge + 1) _put(b, p, 2);
         }
-    }
-
-    function _put(uint256[3] memory b, uint256 p, uint256 state) internal pure {
-        b[p >> 7] |= state << ((p & 127) << 1);
     }
 }
