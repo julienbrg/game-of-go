@@ -25,8 +25,8 @@ contract GoGasTest is GoTestBase {
     function test_PlayGasOnHugeChainMetOnThreeSides() public {
         uint256[3] memory b = _filledWith(WHITE);
         _put(b, _point(17, 17), EMPTY);
-        _put(b, _point(17, 18), EMPTY);
-        _put(b, _point(16, 18), BLACK);
+        _put(b, _point(18, 17), EMPTY);
+        _put(b, _point(18, 16), BLACK);
         _assertPlayUnderCeiling("huge chain met on three sides", b, _point(17, 17));
     }
 
@@ -77,11 +77,11 @@ contract GoGasTest is GoTestBase {
 
     function test_RejectedPlayGasOnHugeChainMetOnFourSides() public {
         uint256[3] memory b = _filledWith(WHITE);
-        _put(b, _point(16, 16), EMPTY);
+        _put(b, _point(17, 16), EMPTY);
         _put(b, _point(18, 18), EMPTY);
         Go go = _gameWith(b);
 
-        (bool played, uint256 gasUsed) = _tryPlay(go, _point(16, 16));
+        (bool played, uint256 gasUsed) = _tryPlay(go, _point(17, 16));
         console2.log("huge chain met on four sides", gasUsed);
         assertFalse(played, "suicide");
         assertLt(gasUsed, REJECTED_PLAY_GAS_CEILING);
