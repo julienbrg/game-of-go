@@ -667,9 +667,9 @@ contract Go {
             int256 sum = _chainInfluence(b0, infl, visited, stack, p);
 
             if ((s == BLACK && sum < 0) || (s == WHITE && sum > 0)) {
-                removedCount += _markChain(b0, mask, p);
+                removedCount += _markChain(b0, mask, stack, p);
             } else if (sum == 0) {
-                _markChain(b0, uncertain, p);
+                _markChain(b0, uncertain, stack, p);
             }
         }
     }
@@ -693,7 +693,7 @@ contract Go {
             int256 sum = _chainInfluence(b0, infl2, visited, stack, p);
 
             if ((s == BLACK && sum < 0) || (s == WHITE && sum > 0)) {
-                removedCount += _markChain(b0, mask, p);
+                removedCount += _markChain(b0, mask, stack, p);
             }
         }
     }
@@ -727,24 +727,28 @@ contract Go {
 
     /// @dev Sets the bit of every stone in the chain containing `start` in
     ///      `target`, without modifying the board. Returns the chain size.
-    function _markChain(uint256[3] memory b, uint256[2] memory target, uint256 start) private pure returns (uint256 n) {
+    ///      `target` doubles as the visited set, so the chain must not be
+    ///      marked in it yet; `stack` is scratch space shared between calls.
+    function _markChain(uint256[3] memory b, uint256[2] memory target, uint256[BOARD_SIZE] memory stack, uint256 start)
+        private
+        pure
+        returns (uint256 n)
+    {
         uint8 color = _get(b, start);
-        bool[BOARD_SIZE] memory visited;
-        uint256[BOARD_SIZE] memory stack;
         uint256 top;
 
         stack[top++] = start;
-        visited[start] = true;
+        target[start >> 8] |= uint256(1) << (start & 255);
 
         while (top > 0) {
             uint256 cur = stack[--top];
-            target[cur >> 8] |= (uint256(1) << (cur & 255));
             n++;
             (uint256[4] memory nb, uint256 nCount) = _neighbors(cur);
             for (uint256 i; i < nCount; i++) {
                 uint256 q = nb[i];
-                if (!visited[q] && _get(b, q) == color) {
-                    visited[q] = true;
+                uint256 bit = uint256(1) << (q & 255);
+                if (target[q >> 8] & bit == 0 && _get(b, q) == color) {
+                    target[q >> 8] |= bit;
                     stack[top++] = q;
                 }
             }
