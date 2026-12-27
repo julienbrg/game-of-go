@@ -103,11 +103,32 @@ contract Go {
         WhiteWins
     }
 
+    enum EndReason {
+        None,
+        Score,
+        Resignation
+    }
+
     enum MoveError {
         None,
         Occupied,
         Suicide,
         Ko
+    }
+
+    /// @dev Return value of getGameState()
+    struct GameState {
+        uint8[361] cells;
+        address currentTurn;
+        Phase currentPhase;
+        Result finalResult;
+        uint256 whiteStonesCaptured;
+        uint256 blackStonesCaptured;
+        uint256 moves;
+        bool previousMoveWasPass;
+        bool wasDisputed;
+        uint256 deadline;
+        EndReason reason;
     }
 
     // ---------------------------------------------------------------------
@@ -128,6 +149,8 @@ contract Go {
     Phase public phase;
     /// @notice Final result of the game
     Result public result;
+    /// @notice How the game ended (None until it is finished)
+    EndReason public endReason;
     /// @notice True once a scoring verdict has been disputed (once per game)
     bool public disputed;
 
@@ -173,7 +196,7 @@ contract Go {
     event ScoreAccepted(address indexed player);
     event ScoreDisputed(address indexed player);
     event Resigned(address indexed player);
-    event GameEnded(Result result, int256 blackScoreX2, int256 whiteScoreX2);
+    event GameEnded(Result result, EndReason reason, int256 blackScoreX2, int256 whiteScoreX2);
 
     // ---------------------------------------------------------------------
     // Constructor
@@ -264,11 +287,8 @@ contract Go {
         if (phase == Phase.Finished) revert GameNotActive();
         if (msg.sender != black && msg.sender != white) revert NotAPlayer();
 
-        phase = Phase.Finished;
-        result = msg.sender == black ? Result.WhiteWins : Result.BlackWins;
-
         emit Resigned(msg.sender);
-        emit GameEnded(result, blackScoreX2, whiteScoreX2);
+        _endGame(msg.sender == black ? Result.WhiteWins : Result.BlackWins, EndReason.Resignation);
     }
 
     // ---------------------------------------------------------------------
@@ -384,38 +404,21 @@ contract Go {
     /**
      * @notice Aggregate game state for frontends.
      */
-    function getGameState()
-        external
-        view
-        returns (
-            uint8[361] memory cells,
-            address currentTurn,
-            Phase currentPhase,
-            Result finalResult,
-            uint256 whiteStonesCaptured,
-            uint256 blackStonesCaptured,
-            uint256 moves,
-            bool previousMoveWasPass,
-            bool wasDisputed,
-            uint256 deadline
-        )
-    {
+    function getGameState() external view returns (GameState memory state) {
         uint256[3] memory b = board;
         for (uint256 p; p < BOARD_SIZE; p++) {
-            cells[p] = _get(b, p);
+            state.cells[p] = _get(b, p);
         }
-        return (
-            cells,
-            turn,
-            phase,
-            result,
-            capturedByBlack,
-            capturedByWhite,
-            moveCount,
-            lastMoveWasPass,
-            disputed,
-            scoringDeadline
-        );
+        state.currentTurn = turn;
+        state.currentPhase = phase;
+        state.finalResult = result;
+        state.whiteStonesCaptured = capturedByBlack;
+        state.blackStonesCaptured = capturedByWhite;
+        state.moves = moveCount;
+        state.previousMoveWasPass = lastMoveWasPass;
+        state.wasDisputed = disputed;
+        state.deadline = scoringDeadline;
+        state.reason = endReason;
     }
 
     // ---------------------------------------------------------------------
@@ -537,31 +540,32 @@ contract Go {
 
     /// @dev Finalizes the proposed verdict: removes dead stones and records scores.
     function _finalizeProposal() private {
-        phase = Phase.Finished;
-
         uint256[3] memory b = board;
         _removeMasked(b, deadMask);
         board = b;
 
         blackScoreX2 = proposedBlackScoreX2;
         whiteScoreX2 = proposedWhiteScoreX2;
-        result = blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins;
-
-        emit GameEnded(result, blackScoreX2, whiteScoreX2);
+        _endGame(blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins, EndReason.Score);
     }
 
     /// @dev Ends the game scored exactly as the board stands (post-dispute path).
     function _finishAsIs() private {
-        phase = Phase.Finished;
-
         uint256[3] memory b = board;
         (uint256 blackArea, uint256 whiteArea) = _scoreArea(b);
 
         blackScoreX2 = int256(blackArea * 2);
         whiteScoreX2 = int256(whiteArea * 2 + KOMI_X2);
-        result = blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins;
+        _endGame(blackScoreX2 > whiteScoreX2 ? Result.BlackWins : Result.WhiteWins, EndReason.Score);
+    }
 
-        emit GameEnded(result, blackScoreX2, whiteScoreX2);
+    /// @dev Records the outcome. Final scores must already be set.
+    function _endGame(Result outcome, EndReason reason) private {
+        phase = Phase.Finished;
+        result = outcome;
+        endReason = reason;
+
+        emit GameEnded(outcome, reason, blackScoreX2, whiteScoreX2);
     }
 
     /**
