@@ -36,3 +36,36 @@ jobs:
 
       - name: Run Forge tests
         run: forge test -vvv
+
+  server:
+    name: Rust server
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Run cargo fmt
+        run: cargo fmt --check
+
+      - name: Build the contracts, for the bindings
+        run: forge build
+        working-directory: contracts
+
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run cargo test
+        run: cargo test --locked
