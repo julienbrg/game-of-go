@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Docs, linked from the README: a guide to playing a full game on a local node, and the rules in detail
+- Empty `server/` and `web/` folders, for the Rust server and the web app
+
+### Changed
+
+- Move the Foundry project to `contracts/`. Existing clones need `git submodule sync && git submodule update --init`, and projects that install this repository as a dependency need to update their import paths
 
 ## [0.1.0] - 2026-12-27
 

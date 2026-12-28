@@ -1,6 +1,6 @@
 # Rules
 
-[Go](https://en.wikipedia.org/wiki/Go_(game)) is a game for two players, Black and White, who take turns placing stones to surround more of the board than the other. This page describes the rules that the [`Go` contract](../src/Go.sol) enforces. They are based on the [Tromp-Taylor rules](https://tromp.github.io/go.html), with some [differences](#differences-from-tromp-taylor).
+[Go](https://en.wikipedia.org/wiki/Go_(game)) is a game for two players, Black and White, who take turns placing stones to surround more of the board than the other. This page describes the rules that the [`Go` contract](../contracts/src/Go.sol) enforces. They are based on the [Tromp-Taylor rules](https://tromp.github.io/go.html), with some [differences](#differences-from-tromp-taylor).
 
 To play a game, see [Get started](get-started.md).
 
