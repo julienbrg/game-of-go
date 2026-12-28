@@ -35,11 +35,25 @@ Based on the [Tromp-Taylor rules](https://tromp.github.io/go.html), with [differ
 
 Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 
+## Layout
+
+| Folder | Contents |
+| --- | --- |
+| [`contracts/`](contracts) | The Solidity contracts, a [Foundry](https://getfoundry.sh/) project |
+| [`server/`](server) | A Rust server in front of the contracts, not started yet |
+| [`web/`](web) | A Next.js web app, not started yet |
+| [`docs/`](docs) | Guides |
+
 ## Install
 
 ```shell
 git clone --recurse-submodules https://github.com/julienbrg/game-of-go.git
+cd game-of-go/contracts
 ```
+
+Run all the commands below from `contracts/`.
+
+If you cloned the repository before the contracts moved there, run `git submodule sync && git submodule update --init`.
 
 ## Build
 

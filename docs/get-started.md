@@ -10,7 +10,7 @@ You need [Git](https://git-scm.com/) and [Foundry](https://getfoundry.sh/). Clon
 
 ```shell
 git clone --recurse-submodules https://github.com/julienbrg/game-of-go.git
-cd game-of-go
+cd game-of-go/contracts
 forge build
 forge test
 ```
@@ -25,7 +25,7 @@ Start a local node and leave it running:
 anvil
 ```
 
-In a second terminal, from the root of the repository, set the node's address, the keys of the first two accounts Anvil creates, and White's address. Black is the first account, White the second:
+In a second terminal, from `contracts/`, set the node's address, the keys of the first two accounts Anvil creates, and White's address. Black is the first account, White the second:
 
 ```shell
 export ETH_RPC_URL=http://127.0.0.1:8545
@@ -199,6 +199,6 @@ cast rpc evm_mine
 ## Further reading
 
 - [Rules](rules.md)
-- [`Go.sol`](../src/Go.sol) and [`GoFactory.sol`](../src/GoFactory.sol), the contracts
+- [`Go.sol`](../contracts/src/Go.sol) and [`GoFactory.sol`](../contracts/src/GoFactory.sol), the contracts
 - [go-onchain](https://github.com/julienbrg/go-onchain), the web interface
 - [Foundry documentation](https://getfoundry.sh/)
