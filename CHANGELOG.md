@@ -7,7 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Docs, linked from the README: a guide to playing a full game on a local node, and the rules in detail
-- Empty `server/` and `web/` folders, for the Rust server and the web app
+- Empty `web/` folder, for the web app
+- Rust server in `server/`, with axum and alloy: `GET /v1/health`, contract bindings, and startup checks of the chain and the factory. `POST /v1/games/{id}/actions` is a placeholder that answers `501`
+- CI job for the server: formatting, Clippy and tests
 
 ### Changed
 

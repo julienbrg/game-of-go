@@ -40,7 +40,7 @@ Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 | Folder | Contents |
 | --- | --- |
 | [`contracts/`](contracts) | The Solidity contracts, a [Foundry](https://getfoundry.sh/) project |
-| [`server/`](server) | A Rust server in front of the contracts, not started yet |
+| [`server/`](server) | A Rust server in front of the contracts, started but not playable yet |
 | [`web/`](web) | A Next.js web app, not started yet |
 | [`docs/`](docs) | Guides |
 
@@ -160,6 +160,38 @@ cast send <GO_ADDRESS> "acceptOffer(uint8)" 2 \
 ```
 
 `withdrawOffer()` takes an offer back.
+
+## Server
+
+The server needs [Rust](https://rustup.rs/), whose version is pinned in [`server/rust-toolchain.toml`](server/rust-toolchain.toml). Its contract bindings come from Foundry's output, so run `forge build` first.
+
+With Anvil running and the factory [deployed](#deploy), create the configuration from `server/`:
+
+```shell
+cp .env.example .env
+```
+
+Set `FACTORY_ADDRESS` in `.env`, then start the server:
+
+```shell
+set -a && source .env && set +a
+cargo run
+```
+
+In another shell:
+
+```shell
+curl http://127.0.0.1:3000/v1/health
+```
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /v1/health` | Chain id, latest block and its age in seconds. `503` if the node is unreachable |
+| `POST /v1/games/{id}/actions` | Placeholder, always answers `501` |
+
+The server has no authentication yet: keep it on localhost. It refuses to start on Ethereum mainnet.
+
+Run its tests, which start their own Anvil, with `cargo test`.
 
 ## Support
 
