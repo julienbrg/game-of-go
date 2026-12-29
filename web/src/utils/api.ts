@@ -36,10 +36,21 @@ export type Game = {
 
 export type GameSummary = Omit<Game, 'state'>
 
+/** The score proposed once play has ended, until both players accept it or one disputes it. */
+export type Scoring = {
+  moveCount: number
+  score: Record<Color, number>
+  /** Stones to be removed from the board */
+  dead: { x: number; y: number }[]
+  accepted: Record<Color, boolean>
+}
+
 export type Me = { address: string; opponent: string }
 
 export type Action =
-  { type: 'play'; x: number; y: number; moveCount: number } | { type: 'pass'; moveCount: number }
+  | { type: 'play'; x: number; y: number; moveCount: number }
+  | { type: 'pass' | 'acceptScore' | 'disputeScore'; moveCount: number }
+  | { type: 'resign' }
 
 export class ApiError extends Error {
   constructor(readonly code: string) {
@@ -78,6 +89,9 @@ export const getMe = () => request<Me>('/me')
 
 /** `ref` is the id of a game, or the address of a started one. */
 export const getGame = (ref: string) => request<Game>(`/games/${ref}`)
+
+/** Fails with `NotInScoringPhase` unless a score is proposed. */
+export const getScoring = (ref: string) => request<Scoring>(`/games/${ref}/scoring`)
 
 /** The newest games first. */
 export const getGames = () => request<{ total: number; games: GameSummary[] }>('/games')

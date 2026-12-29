@@ -109,3 +109,16 @@
   border-radius: 50%;
   background: #45a2f8;
 }
+
+.dead::before {
+  opacity: 0.6;
+}
+
+.dead::after {
+  content: '';
+  position: absolute;
+  inset: 22%;
+  background:
+    linear-gradient(45deg, transparent 42%, #e53e3e 42% 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, #e53e3e 42% 58%, transparent 58%);
+}

@@ -268,6 +268,8 @@ Open http://localhost:3001. The home page shows whether the [server](#server) an
 
 The game waits at `/games/<id>` until the opponent joins, for now with [their own token](#server). It then moves to `/<address>`, the address of its `Go` contract. Click a point to play there, or move with the arrow keys and press Enter. The page follows the opponent's moves on its own.
 
+After two passes in a row, the page shows the proposed score and marks the stones considered dead with a cross. Accept it, or dispute it to resume play: a game can only be disputed once, and then every stone left on the board counts. You can also resign at any time. Claiming a timeout and finalizing a score the opponent doesn't answer are only possible through the [server](#server) for now.
+
 The browser calls `/api/v1/*` on the web app, which forwards to the server and adds the player's token. The settings are in `.env`:
 
 | Variable | Purpose |

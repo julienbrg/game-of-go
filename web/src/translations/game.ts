@@ -1,4 +1,7 @@
+import type { GameState } from '@/utils/api'
 import { Language } from '@/utils/i18n'
+
+type Result = NonNullable<GameState['result']>
 
 export type GameTranslations = {
   newGame: string
@@ -30,6 +33,21 @@ export type GameTranslations = {
   blackStone: string
   whiteStone: string
   lastMove: string
+  proposedScore: string
+  finalScore: string
+  deadHint: string
+  accepted: string
+  unanswered: string
+  accept: string
+  dispute: string
+  disputeHint: string
+  disputed: string
+  resign: string
+  resignTitle: string
+  resignBody: string
+  dead: string
+  outcomes: Record<Result['outcome'], string>
+  reasons: Record<Result['reason'], string>
   /** By error code of the API */
   errors: {
     NoSuchGame: string
@@ -39,6 +57,7 @@ export type GameTranslations = {
     NotYourTurn: string
     StaleMoveCount: string
     GameNotActive: string
+    NotInScoringPhase: string
     Unauthorized: string
     NodeUnavailable: string
     ServerUnavailable: string
@@ -80,6 +99,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'black stone',
     whiteStone: 'white stone',
     lastMove: 'last move',
+    proposedScore: 'Proposed score, komi included',
+    finalScore: 'Final score, komi included',
+    deadHint:
+      'Stones marked with a cross are considered dead and don’t count. The game is over once both players accept the score.',
+    accepted: 'Accepted',
+    unanswered: 'No answer yet',
+    accept: 'Accept the score',
+    dispute: 'Dispute and resume play',
+    disputeHint:
+      'If you dispute, you move next. This is possible only once per game: after the next two passes in a row, every stone on the board counts, so capture dead stones first.',
+    disputed:
+      'The score was disputed. After the next two passes in a row, every stone on the board counts, dead or not.',
+    resign: 'Resign',
+    resignTitle: 'Resign this game?',
+    resignBody: 'Your opponent wins. This can’t be undone.',
+    dead: 'marked as dead',
+    outcomes: {
+      blackWins: 'Black wins',
+      whiteWins: 'White wins',
+      draw: 'Draw',
+      canceled: 'Game canceled',
+    },
+    reasons: {
+      score: 'By score',
+      resignation: 'By resignation',
+      timeout: 'On time',
+      agreement: 'By agreement',
+    },
     errors: {
       NoSuchGame: 'This game doesn’t exist. Games are lost when the local Ethereum node stops.',
       Occupied: 'There is already a stone there.',
@@ -88,6 +135,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'It isn’t your turn.',
       StaleMoveCount: 'The game has moved on. Look at the board and try again.',
       GameNotActive: 'The game no longer accepts moves.',
+      NotInScoringPhase: 'The score is no longer waiting for an answer.',
       Unauthorized:
         'The server refused the player’s token. PLAYER_TOKEN must be the same for the server and the web app.',
       NodeUnavailable: 'The Ethereum node is unreachable.',
@@ -130,6 +178,22 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: '黑子',
     whiteStone: '白子',
     lastMove: '最后一手',
+    proposedScore: '提议的比分（含贴目）',
+    finalScore: '最终比分（含贴目）',
+    deadHint: '带叉的棋子被判为死子，不计入比分。双方都接受比分后对局结束。',
+    accepted: '已接受',
+    unanswered: '尚未答复',
+    accept: '接受比分',
+    dispute: '提出异议并继续行棋',
+    disputeHint:
+      '提出异议后由你先下。每局只能提出一次：下次双方连续停一手后，棋盘上所有棋子都计入比分，因此请先提掉死子。',
+    disputed: '比分已被提出异议。下次双方连续停一手后，棋盘上所有棋子都计入比分，无论死活。',
+    resign: '认输',
+    resignTitle: '确定认输吗？',
+    resignBody: '对手将获胜，且无法撤销。',
+    dead: '判为死子',
+    outcomes: { blackWins: '黑胜', whiteWins: '白胜', draw: '和棋', canceled: '对局已取消' },
+    reasons: { score: '按比分', resignation: '因认输', timeout: '因超时', agreement: '经双方同意' },
     errors: {
       NoSuchGame: '该对局不存在。本地以太坊节点停止后，对局会丢失。',
       Occupied: '此处已有棋子。',
@@ -138,6 +202,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: '还没轮到你。',
       StaleMoveCount: '局面已变化，请查看棋盘后重试。',
       GameNotActive: '该对局不再接受落子。',
+      NotInScoringPhase: '该比分已不再等待答复。',
       Unauthorized: '服务器拒绝了玩家令牌。服务器与网页应用的 PLAYER_TOKEN 必须相同。',
       NodeUnavailable: '无法访问以太坊节点。',
       ServerUnavailable: '无法访问服务器。',
@@ -177,6 +242,29 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'काला पत्थर',
     whiteStone: 'सफ़ेद पत्थर',
     lastMove: 'पिछली चाल',
+    proposedScore: 'प्रस्तावित स्कोर, कोमी सहित',
+    finalScore: 'अंतिम स्कोर, कोमी सहित',
+    deadHint:
+      'क्रॉस वाले पत्थर मृत माने गए हैं और गिने नहीं जाते। दोनों खिलाड़ियों के स्कोर स्वीकार करते ही खेल समाप्त हो जाता है।',
+    accepted: 'स्वीकार किया',
+    unanswered: 'अभी कोई उत्तर नहीं',
+    accept: 'स्कोर स्वीकार करें',
+    dispute: 'आपत्ति करें और खेल जारी रखें',
+    disputeHint:
+      'आपत्ति करने पर अगली चाल आपकी होगी। यह हर खेल में केवल एक बार संभव है: अगली बार लगातार दो पास के बाद बोर्ड का हर पत्थर गिना जाएगा, इसलिए पहले मृत पत्थरों को पकड़ लें।',
+    disputed:
+      'स्कोर पर आपत्ति की गई है। अगली बार लगातार दो पास के बाद बोर्ड का हर पत्थर गिना जाएगा, चाहे वह मृत हो या नहीं।',
+    resign: 'हार मानें',
+    resignTitle: 'क्या आप यह खेल हारना स्वीकार करते हैं?',
+    resignBody: 'आपका प्रतिद्वंद्वी जीत जाएगा। इसे वापस नहीं लिया जा सकता।',
+    dead: 'मृत चिह्नित',
+    outcomes: { blackWins: 'काला जीता', whiteWins: 'सफ़ेद जीता', draw: 'बराबरी', canceled: 'खेल रद्द' },
+    reasons: {
+      score: 'स्कोर से',
+      resignation: 'हार मानने से',
+      timeout: 'समय समाप्त होने से',
+      agreement: 'आपसी सहमति से',
+    },
     errors: {
       NoSuchGame: 'यह खेल मौजूद नहीं है। स्थानीय Ethereum नोड बंद होने पर खेल मिट जाते हैं।',
       Occupied: 'वहाँ पहले से एक पत्थर है।',
@@ -185,6 +273,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'अभी आपकी बारी नहीं है।',
       StaleMoveCount: 'खेल आगे बढ़ चुका है। बोर्ड देखें और फिर से कोशिश करें।',
       GameNotActive: 'यह खेल अब चालें स्वीकार नहीं करता।',
+      NotInScoringPhase: 'यह स्कोर अब उत्तर की प्रतीक्षा में नहीं है।',
       Unauthorized:
         'सर्वर ने खिलाड़ी का टोकन अस्वीकार कर दिया। सर्वर और वेब ऐप का PLAYER_TOKEN एक ही होना चाहिए।',
       NodeUnavailable: 'Ethereum नोड उपलब्ध नहीं है।',
@@ -226,6 +315,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'piedra negra',
     whiteStone: 'piedra blanca',
     lastMove: 'última jugada',
+    proposedScore: 'Puntuación propuesta, komi incluido',
+    finalScore: 'Puntuación final, komi incluido',
+    deadHint:
+      'Las piedras marcadas con una cruz se consideran muertas y no cuentan. La partida termina cuando ambos jugadores aceptan la puntuación.',
+    accepted: 'Aceptada',
+    unanswered: 'Sin respuesta todavía',
+    accept: 'Aceptar la puntuación',
+    dispute: 'Impugnar y seguir jugando',
+    disputeHint:
+      'Si la impugnas, juegas tú. Solo es posible una vez por partida: tras los próximos dos pases seguidos, cuentan todas las piedras del tablero, así que captura antes las muertas.',
+    disputed:
+      'Se impugnó la puntuación. Tras los próximos dos pases seguidos, cuentan todas las piedras del tablero, muertas o no.',
+    resign: 'Abandonar',
+    resignTitle: '¿Abandonar esta partida?',
+    resignBody: 'Gana tu oponente. No se puede deshacer.',
+    dead: 'marcada como muerta',
+    outcomes: {
+      blackWins: 'Ganan negras',
+      whiteWins: 'Ganan blancas',
+      draw: 'Empate',
+      canceled: 'Partida cancelada',
+    },
+    reasons: {
+      score: 'Por puntuación',
+      resignation: 'Por abandono',
+      timeout: 'Por tiempo',
+      agreement: 'Por acuerdo',
+    },
     errors: {
       NoSuchGame:
         'Esta partida no existe. Las partidas se pierden cuando se detiene el nodo local de Ethereum.',
@@ -235,6 +352,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'No es tu turno.',
       StaleMoveCount: 'La partida ha avanzado. Mira el tablero e inténtalo de nuevo.',
       GameNotActive: 'La partida ya no acepta jugadas.',
+      NotInScoringPhase: 'La puntuación ya no espera respuesta.',
       Unauthorized:
         'El servidor rechazó el token del jugador. PLAYER_TOKEN debe ser el mismo en el servidor y en la aplicación web.',
       NodeUnavailable: 'No se puede acceder al nodo de Ethereum.',
@@ -277,6 +395,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'pierre noire',
     whiteStone: 'pierre blanche',
     lastMove: 'dernier coup',
+    proposedScore: 'Score proposé, komi inclus',
+    finalScore: 'Score final, komi inclus',
+    deadHint:
+      'Les pierres marquées d’une croix sont considérées comme mortes et ne comptent pas. La partie se termine quand les deux joueurs acceptent le score.',
+    accepted: 'Accepté',
+    unanswered: 'Pas encore de réponse',
+    accept: 'Accepter le score',
+    dispute: 'Contester et reprendre la partie',
+    disputeHint:
+      'Si vous contestez, c’est à vous de jouer. Ce n’est possible qu’une fois par partie : après les deux prochaines passes consécutives, toutes les pierres du plateau comptent. Capturez donc d’abord les pierres mortes.',
+    disputed:
+      'Le score a été contesté. Après les deux prochaines passes consécutives, toutes les pierres du plateau comptent, mortes ou non.',
+    resign: 'Abandonner',
+    resignTitle: 'Abandonner cette partie ?',
+    resignBody: 'Votre adversaire gagne. C’est irréversible.',
+    dead: 'marquée comme morte',
+    outcomes: {
+      blackWins: 'Noir gagne',
+      whiteWins: 'Blanc gagne',
+      draw: 'Partie nulle',
+      canceled: 'Partie annulée',
+    },
+    reasons: {
+      score: 'Au score',
+      resignation: 'Par abandon',
+      timeout: 'Au temps',
+      agreement: 'D’un commun accord',
+    },
     errors: {
       NoSuchGame:
         'Cette partie n’existe pas. Les parties sont perdues quand le nœud Ethereum local s’arrête.',
@@ -286,6 +432,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'Ce n’est pas à vous de jouer.',
       StaleMoveCount: 'La partie a avancé. Regardez le plateau et réessayez.',
       GameNotActive: 'La partie n’accepte plus de coups.',
+      NotInScoringPhase: 'Le score n’attend plus de réponse.',
       Unauthorized:
         'Le serveur a refusé le jeton du joueur. PLAYER_TOKEN doit être le même pour le serveur et l’application web.',
       NodeUnavailable: 'Le nœud Ethereum est injoignable.',
@@ -328,6 +475,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'حجر أسود',
     whiteStone: 'حجر أبيض',
     lastMove: 'آخر نقلة',
+    proposedScore: 'النتيجة المقترحة، شاملة الكومي',
+    finalScore: 'النتيجة النهائية، شاملة الكومي',
+    deadHint:
+      'الأحجار المعلّمة بعلامة × تُعد ميتة ولا تُحتسب. تنتهي اللعبة عندما يقبل اللاعبان النتيجة.',
+    accepted: 'قُبلت',
+    unanswered: 'لا رد بعد',
+    accept: 'اقبل النتيجة',
+    dispute: 'اعترض واستأنف اللعب',
+    disputeHint:
+      'إذا اعترضت فالدور لك. لا يمكن الاعتراض إلا مرة واحدة في كل لعبة: بعد التمريرين المتتاليين القادمين تُحتسب كل الأحجار على اللوحة، فأسِر الأحجار الميتة أولًا.',
+    disputed:
+      'اعتُرض على النتيجة. بعد التمريرين المتتاليين القادمين تُحتسب كل الأحجار على اللوحة، ميتة كانت أم لا.',
+    resign: 'انسحب',
+    resignTitle: 'هل تريد الانسحاب من هذه اللعبة؟',
+    resignBody: 'سيفوز خصمك. لا يمكن التراجع عن ذلك.',
+    dead: 'معلّم كميت',
+    outcomes: {
+      blackWins: 'فاز الأسود',
+      whiteWins: 'فاز الأبيض',
+      draw: 'تعادل',
+      canceled: 'أُلغيت اللعبة',
+    },
+    reasons: {
+      score: 'بالنقاط',
+      resignation: 'بالانسحاب',
+      timeout: 'بانتهاء الوقت',
+      agreement: 'بالاتفاق',
+    },
     errors: {
       NoSuchGame: 'هذه اللعبة غير موجودة. تُفقد الألعاب عند توقف عقدة Ethereum المحلية.',
       Occupied: 'يوجد حجر هنا بالفعل.',
@@ -336,6 +511,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'ليس دورك.',
       StaleMoveCount: 'تقدمت اللعبة. انظر إلى اللوحة وحاول مجددًا.',
       GameNotActive: 'لم تعد اللعبة تقبل النقلات.',
+      NotInScoringPhase: 'لم تعد النتيجة في انتظار رد.',
       Unauthorized: 'رفض الخادم رمز اللاعب. يجب أن يكون PLAYER_TOKEN نفسه في الخادم وتطبيق الويب.',
       NodeUnavailable: 'لا يمكن الوصول إلى عقدة Ethereum.',
       ServerUnavailable: 'لا يمكن الوصول إلى الخادم.',
@@ -375,6 +551,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'কালো পাথর',
     whiteStone: 'সাদা পাথর',
     lastMove: 'শেষ চাল',
+    proposedScore: 'প্রস্তাবিত স্কোর, কোমি সহ',
+    finalScore: 'চূড়ান্ত স্কোর, কোমি সহ',
+    deadHint:
+      'ক্রস চিহ্নিত পাথরগুলো মৃত বলে ধরা হয়েছে এবং গোনা হয় না। দুই খেলোয়াড়ই স্কোর মেনে নিলে খেলা শেষ হয়।',
+    accepted: 'মেনে নিয়েছে',
+    unanswered: 'এখনো উত্তর নেই',
+    accept: 'স্কোর মেনে নিন',
+    dispute: 'আপত্তি জানিয়ে খেলা চালিয়ে যান',
+    disputeHint:
+      'আপত্তি জানালে পরের চাল আপনার। প্রতি খেলায় এটি একবারই সম্ভব: এরপর পরপর দুটি পাস হলে বোর্ডের সব পাথর গোনা হবে, তাই আগে মৃত পাথরগুলো বন্দি করুন।',
+    disputed:
+      'স্কোর নিয়ে আপত্তি জানানো হয়েছে। এরপর পরপর দুটি পাস হলে বোর্ডের সব পাথর গোনা হবে, মৃত হোক বা না হোক।',
+    resign: 'হার মানুন',
+    resignTitle: 'এই খেলায় হার মানবেন?',
+    resignBody: 'আপনার প্রতিপক্ষ জিতবে। এটি আর ফেরানো যাবে না।',
+    dead: 'মৃত চিহ্নিত',
+    outcomes: {
+      blackWins: 'কালো জিতেছে',
+      whiteWins: 'সাদা জিতেছে',
+      draw: 'ড্র',
+      canceled: 'খেলা বাতিল',
+    },
+    reasons: {
+      score: 'স্কোরের ভিত্তিতে',
+      resignation: 'হার মানায়',
+      timeout: 'সময় শেষ হওয়ায়',
+      agreement: 'পারস্পরিক সম্মতিতে',
+    },
     errors: {
       NoSuchGame: 'এই খেলাটি নেই। স্থানীয় Ethereum নোড বন্ধ হলে খেলা হারিয়ে যায়।',
       Occupied: 'সেখানে আগে থেকেই একটি পাথর আছে।',
@@ -383,6 +587,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'এখন আপনার পালা নয়।',
       StaleMoveCount: 'খেলা এগিয়ে গেছে। বোর্ড দেখে আবার চেষ্টা করুন।',
       GameNotActive: 'এই খেলায় আর চাল দেওয়া যায় না।',
+      NotInScoringPhase: 'এই স্কোর আর উত্তরের অপেক্ষায় নেই।',
       Unauthorized:
         'সার্ভার খেলোয়াড়ের টোকেন প্রত্যাখ্যান করেছে। সার্ভার ও ওয়েব অ্যাপের PLAYER_TOKEN একই হতে হবে।',
       NodeUnavailable: 'Ethereum নোডে সংযোগ করা যাচ্ছে না।',
@@ -425,6 +630,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'чёрный камень',
     whiteStone: 'белый камень',
     lastMove: 'последний ход',
+    proposedScore: 'Предложенный счёт с учётом коми',
+    finalScore: 'Итоговый счёт с учётом коми',
+    deadHint:
+      'Камни, отмеченные крестом, считаются мёртвыми и не учитываются. Партия закончится, когда оба игрока примут счёт.',
+    accepted: 'Счёт принят',
+    unanswered: 'Ответа пока нет',
+    accept: 'Принять счёт',
+    dispute: 'Оспорить и продолжить игру',
+    disputeHint:
+      'Если вы оспорите счёт, следующий ход за вами. Это можно сделать только один раз за партию: после следующих двух пасов подряд учитываются все камни на доске, поэтому сначала снимите мёртвые.',
+    disputed:
+      'Счёт оспорен. После следующих двух пасов подряд учитываются все камни на доске, даже мёртвые.',
+    resign: 'Сдаться',
+    resignTitle: 'Сдать эту партию?',
+    resignBody: 'Победит соперник. Отменить это нельзя.',
+    dead: 'отмечен как мёртвый',
+    outcomes: {
+      blackWins: 'Чёрные выиграли',
+      whiteWins: 'Белые выиграли',
+      draw: 'Ничья',
+      canceled: 'Партия отменена',
+    },
+    reasons: {
+      score: 'По очкам',
+      resignation: 'Один из игроков сдался',
+      timeout: 'По времени',
+      agreement: 'По соглашению',
+    },
     errors: {
       NoSuchGame: 'Такой партии нет. Партии пропадают при остановке локального узла Ethereum.',
       Occupied: 'Здесь уже стоит камень.',
@@ -433,6 +666,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'Сейчас не ваш ход.',
       StaleMoveCount: 'Партия продвинулась. Посмотрите на доску и попробуйте ещё раз.',
       GameNotActive: 'Партия больше не принимает ходы.',
+      NotInScoringPhase: 'Счёт больше не ожидает ответа.',
       Unauthorized:
         'Сервер отклонил токен игрока. PLAYER_TOKEN должен совпадать у сервера и веб-приложения.',
       NodeUnavailable: 'Узел Ethereum недоступен.',
@@ -475,6 +709,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'pedra preta',
     whiteStone: 'pedra branca',
     lastMove: 'último lance',
+    proposedScore: 'Placar proposto, komi incluído',
+    finalScore: 'Placar final, komi incluído',
+    deadHint:
+      'As pedras marcadas com uma cruz são consideradas mortas e não contam. A partida termina quando os dois jogadores aceitam o placar.',
+    accepted: 'Aceito',
+    unanswered: 'Ainda sem resposta',
+    accept: 'Aceitar o placar',
+    dispute: 'Contestar e continuar jogando',
+    disputeHint:
+      'Se você contestar, a vez é sua. Isso só é possível uma vez por partida: após os próximos dois passes seguidos, todas as pedras do tabuleiro contam, então capture antes as mortas.',
+    disputed:
+      'O placar foi contestado. Após os próximos dois passes seguidos, todas as pedras do tabuleiro contam, mortas ou não.',
+    resign: 'Desistir',
+    resignTitle: 'Desistir desta partida?',
+    resignBody: 'Seu adversário vence. Não é possível desfazer.',
+    dead: 'marcada como morta',
+    outcomes: {
+      blackWins: 'Pretas venceram',
+      whiteWins: 'Brancas venceram',
+      draw: 'Empate',
+      canceled: 'Partida cancelada',
+    },
+    reasons: {
+      score: 'Por pontos',
+      resignation: 'Por desistência',
+      timeout: 'Por tempo',
+      agreement: 'Por acordo',
+    },
     errors: {
       NoSuchGame:
         'Esta partida não existe. As partidas se perdem quando o nó local do Ethereum para.',
@@ -484,6 +746,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'Não é a sua vez.',
       StaleMoveCount: 'A partida avançou. Olhe o tabuleiro e tente de novo.',
       GameNotActive: 'A partida não aceita mais lances.',
+      NotInScoringPhase: 'O placar não aguarda mais resposta.',
       Unauthorized:
         'O servidor recusou o token do jogador. PLAYER_TOKEN deve ser o mesmo no servidor e no aplicativo web.',
       NodeUnavailable: 'O nó Ethereum está inacessível.',
@@ -526,6 +789,34 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     blackStone: 'سیاہ پتھر',
     whiteStone: 'سفید پتھر',
     lastMove: 'آخری چال',
+    proposedScore: 'مجوزہ اسکور، کومی سمیت',
+    finalScore: 'حتمی اسکور، کومی سمیت',
+    deadHint:
+      'کراس والے پتھر مردہ سمجھے گئے ہیں اور شمار نہیں ہوتے۔ دونوں کھلاڑیوں کے اسکور قبول کرتے ہی کھیل ختم ہو جاتا ہے۔',
+    accepted: 'قبول کیا',
+    unanswered: 'ابھی کوئی جواب نہیں',
+    accept: 'اسکور قبول کریں',
+    dispute: 'اعتراض کریں اور کھیل جاری رکھیں',
+    disputeHint:
+      'اعتراض کرنے پر اگلی چال آپ کی ہوگی۔ یہ ہر کھیل میں صرف ایک بار ممکن ہے: اگلی بار لگاتار دو پاس کے بعد بورڈ کا ہر پتھر شمار ہوگا، اس لیے پہلے مردہ پتھر پکڑ لیں۔',
+    disputed:
+      'اسکور پر اعتراض کیا گیا ہے۔ اگلی بار لگاتار دو پاس کے بعد بورڈ کا ہر پتھر شمار ہوگا، چاہے مردہ ہو یا نہیں۔',
+    resign: 'ہار مانیں',
+    resignTitle: 'کیا آپ یہ کھیل ہارنا قبول کرتے ہیں؟',
+    resignBody: 'آپ کا حریف جیت جائے گا۔ یہ واپس نہیں ہو سکتا۔',
+    dead: 'مردہ نشان زد',
+    outcomes: {
+      blackWins: 'سیاہ جیت گیا',
+      whiteWins: 'سفید جیت گیا',
+      draw: 'برابر',
+      canceled: 'کھیل منسوخ',
+    },
+    reasons: {
+      score: 'اسکور سے',
+      resignation: 'ہار ماننے سے',
+      timeout: 'وقت ختم ہونے سے',
+      agreement: 'باہمی رضامندی سے',
+    },
     errors: {
       NoSuchGame: 'یہ کھیل موجود نہیں۔ مقامی Ethereum نوڈ بند ہونے پر کھیل ضائع ہو جاتے ہیں۔',
       Occupied: 'وہاں پہلے سے ایک پتھر ہے۔',
@@ -534,6 +825,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       NotYourTurn: 'ابھی آپ کی باری نہیں ہے۔',
       StaleMoveCount: 'کھیل آگے بڑھ چکا ہے۔ بورڈ دیکھیں اور دوبارہ کوشش کریں۔',
       GameNotActive: 'یہ کھیل اب چالیں قبول نہیں کرتا۔',
+      NotInScoringPhase: 'یہ اسکور اب جواب کا منتظر نہیں ہے۔',
       Unauthorized:
         'سرور نے کھلاڑی کا ٹوکن مسترد کر دیا۔ سرور اور ویب ایپ کا PLAYER_TOKEN ایک ہی ہونا چاہیے۔',
       NodeUnavailable: 'Ethereum نوڈ دستیاب نہیں ہے۔',

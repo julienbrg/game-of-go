@@ -6,10 +6,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useGame } from '@/hooks/useGame'
 import { useTranslation } from '@/hooks/useTranslation'
-import { type Action, type Color, type Game, type GameState, type Me } from '@/utils/api'
+import type { Action, Color, Game, GameState, Me, Scoring } from '@/utils/api'
 import { errorCode, sendAction } from '@/utils/api'
 import { pointLabel } from '@/utils/board'
 import { Board } from './Board'
+import { ResignButton } from './ResignButton'
+import { ScorePanel, Scores } from './ScorePanel'
 import { errorMessage } from './errorMessage'
 
 type StartedGame = Game & { address: string; state: GameState }
@@ -20,7 +22,7 @@ const isStarted = (game: Game): game is StartedGame => game.address !== null && 
 export function GamePage({ gameRef, baseUrl }: { gameRef: string; baseUrl: string }) {
   const t = useTranslation().game
   const router = useRouter()
-  const { game, me, error, refresh } = useGame(gameRef)
+  const { game, scoring, me, error, refresh } = useGame(gameRef)
   const address = game?.address
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export function GamePage({ gameRef, baseUrl }: { gameRef: string; baseUrl: strin
         </Text>
       )}
       {isStarted(game) ? (
-        <StartedGameView game={game} me={me} refresh={refresh} />
+        <StartedGameView game={game} scoring={scoring} me={me} refresh={refresh} />
       ) : (
         <VStack role="status" gap={2} py={10} textAlign="center">
           <Text fontSize="lg">{game.status === 'withdrawn' ? t.withdrawn : t.waiting}</Text>
@@ -67,9 +69,14 @@ function GameLink({ url }: { url: string }) {
   )
 }
 
-type StartedGameViewProps = { game: StartedGame; me: Me | null; refresh: () => Promise<void> }
+type StartedGameViewProps = {
+  game: StartedGame
+  scoring: Scoring | null
+  me: Me | null
+  refresh: () => Promise<void>
+}
 
-function StartedGameView({ game, me, refresh }: StartedGameViewProps) {
+function StartedGameView({ game, scoring, me, refresh }: StartedGameViewProps) {
   const t = useTranslation().game
   const [sending, setSending] = useState<Action | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -88,7 +95,7 @@ function StartedGameView({ game, me, refresh }: StartedGameViewProps) {
   const mine = colorOf(me?.address)
   const claude = colorOf(me?.opponent)
   const myTurn = mine !== null && state.turn === mine
-  const { lastMove } = state
+  const { lastMove, result } = state
 
   const act = async (action: Action) => {
     if (busy.current) return
@@ -108,14 +115,18 @@ function StartedGameView({ game, me, refresh }: StartedGameViewProps) {
   let status = t.ended
   if (state.turn) {
     status = myTurn ? t.yourTurn : { black: t.blackToPlay, white: t.whiteToPlay }[state.turn]
+  } else if (result) {
+    status = t.outcomes[result.outcome]
   }
 
-  let last = null
-  if (lastMove?.type === 'pass') {
-    last = { black: t.blackPassed, white: t.whitePassed }[lastMove.color]
+  let detail = null
+  if (result) {
+    detail = t.reasons[result.reason]
+  } else if (lastMove?.type === 'pass') {
+    detail = { black: t.blackPassed, white: t.whitePassed }[lastMove.color]
   } else if (lastMove) {
     const played = { black: t.blackPlayed, white: t.whitePlayed }[lastMove.color]
-    last = played(pointLabel(lastMove.x, lastMove.y))
+    detail = played(pointLabel(lastMove.x, lastMove.y))
   }
 
   return (
@@ -134,9 +145,18 @@ function StartedGameView({ game, me, refresh }: StartedGameViewProps) {
       <VStack role="status" gap={0} textAlign="center">
         <Text fontWeight="bold">{status}</Text>
         <Text fontSize="sm" color="gray.400" minH="1.5em">
-          {last}
+          {detail}
         </Text>
       </VStack>
+      {result?.score && <Scores title={t.finalScore} score={result.score} />}
+      {state.phase === 'scoring' && scoring && (
+        <ScorePanel scoring={scoring} mine={mine} disabled={sending !== null} onAct={act} />
+      )}
+      {state.phase === 'playing' && state.disputed && (
+        <Text fontSize="sm" maxW="600px" textAlign="center">
+          {t.disputed}
+        </Text>
+      )}
       {me && !mine && <Text color="gray.400">{t.notAPlayer}</Text>}
       <Text role="alert" color="red.400" minH="1.5em" textAlign="center">
         {failure && errorMessage(t, failure)}
@@ -144,18 +164,24 @@ function StartedGameView({ game, me, refresh }: StartedGameViewProps) {
       <Board
         board={state.board}
         lastMove={lastMove?.type === 'play' ? lastMove : null}
+        dead={scoring?.dead ?? []}
         pending={sending?.type === 'play' && mine ? { ...sending, color: mine } : null}
         playable={myTurn && !sending}
         onPlay={point => act({ type: 'play', ...point, moveCount: state.moveCount })}
       />
-      {mine && state.phase === 'playing' && (
-        <Button
-          variant="outline"
-          disabled={!myTurn || sending !== null}
-          onClick={() => act({ type: 'pass', moveCount: state.moveCount })}
-        >
-          {t.pass}
-        </Button>
+      {mine && !result && (
+        <Flex gap={3}>
+          {state.phase === 'playing' && (
+            <Button
+              variant="outline"
+              disabled={!myTurn || sending !== null}
+              onClick={() => act({ type: 'pass', moveCount: state.moveCount })}
+            >
+              {t.pass}
+            </Button>
+          )}
+          <ResignButton disabled={sending !== null} onResign={() => act({ type: 'resign' })} />
+        </Flex>
       )}
     </>
   )
