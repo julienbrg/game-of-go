@@ -1,3 +1,5 @@
+mod games;
+
 use std::{
     env, io,
     net::SocketAddr,
@@ -93,14 +95,16 @@ struct Health {
     latest_block_age: u64,
 }
 
+fn node_unavailable() -> ApiError {
+    api_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "NodeUnavailable",
+        "The Ethereum node is unreachable",
+    )
+}
+
 async fn health(State(chain): State<Chain>) -> Result<Json<Health>, ApiError> {
-    let block = chain.latest_block().await.map_err(|_| {
-        api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "NodeUnavailable",
-            "The Ethereum node is unreachable",
-        )
-    })?;
+    let block = chain.latest_block().await.map_err(|_| node_unavailable())?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
@@ -124,6 +128,9 @@ async fn act() -> ApiError {
 fn router(chain: Chain) -> Router {
     let v1 = Router::new()
         .route("/health", get(health))
+        .route("/games", get(games::list))
+        .route("/games/{id}", get(games::get))
+        .route("/games/{id}/scoring", get(games::scoring))
         .route("/games/{id}/actions", post(act));
 
     Router::new().nest("/v1", v1).with_state(chain)
