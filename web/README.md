@@ -2,11 +2,12 @@
 
 # Game of Go
 
-Solidity implementation of the Game of Go
+The web app of [Game of Go](../README.md#web-app), a [Next.js](https://nextjs.org/) app built from the [genji](https://github.com/w3hc/genji) template.
 
 ## Install
 
 ```bash
+cp .env.example .env
 pnpm i
 ```
 
@@ -15,6 +16,8 @@ pnpm i
 ```bash
 pnpm dev
 ```
+
+Open http://localhost:3001.
 
 ## Build
 

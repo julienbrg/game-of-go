@@ -41,7 +41,7 @@ Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 | --- | --- |
 | [`contracts/`](contracts) | The Solidity contracts, a [Foundry](https://getfoundry.sh/) project |
 | [`server/`](server) | A Rust server in front of the contracts, started but not playable yet |
-| [`web/`](web) | A Next.js web app, not started yet |
+| [`web/`](web) | A [Next.js](https://nextjs.org/) web app, started but not playable yet |
 | [`docs/`](docs) | Guides |
 
 ## Install
@@ -192,6 +192,27 @@ curl http://127.0.0.1:3000/v1/health
 The server has no authentication yet: keep it on localhost. It refuses to start on Ethereum mainnet.
 
 Run its tests, which start their own Anvil, with `cargo test`.
+
+## Web app
+
+The web app needs [Node.js](https://nodejs.org/) 24.22.1 or later and [pnpm](https://pnpm.io/). From `web/`:
+
+```shell
+cp .env.example .env
+pnpm install
+pnpm dev
+```
+
+Open http://localhost:3001. The home page shows whether the [server](#server) and its Ethereum node are reachable.
+
+The browser calls `/api/v1/*` on the web app, which forwards to the server and adds the player's token. Both are set in `.env`:
+
+| Variable | Purpose |
+| --- | --- |
+| `SERVER_URL` | Address of the server, `http://127.0.0.1:3000` by default |
+| `PLAYER_TOKEN` | The player's API token. Never sent to the browser. The server doesn't check it yet |
+
+Anyone who can open the web app acts as the player, so it only listens on localhost.
 
 ## Support
 
