@@ -10,6 +10,7 @@ import type { Action, Color, Game, GameState, Me, Scoring } from '@/utils/api'
 import { errorCode, sendAction } from '@/utils/api'
 import { pointLabel } from '@/utils/board'
 import { Board } from './Board'
+import { ScorePanel, Scores } from './ScorePanel'
 import { errorMessage } from './errorMessage'
 
 type StartedGame = Game & { address: string; state: GameState }
@@ -93,7 +94,7 @@ function StartedGameView({ game, scoring, me, refresh }: StartedGameViewProps) {
   const mine = colorOf(me?.address)
   const claude = colorOf(me?.opponent)
   const myTurn = mine !== null && state.turn === mine
-  const { lastMove } = state
+  const { lastMove, result } = state
 
   const act = async (action: Action) => {
     if (busy.current) return
@@ -113,14 +114,18 @@ function StartedGameView({ game, scoring, me, refresh }: StartedGameViewProps) {
   let status = t.ended
   if (state.turn) {
     status = myTurn ? t.yourTurn : { black: t.blackToPlay, white: t.whiteToPlay }[state.turn]
+  } else if (result) {
+    status = t.outcomes[result.outcome]
   }
 
-  let last = null
-  if (lastMove?.type === 'pass') {
-    last = { black: t.blackPassed, white: t.whitePassed }[lastMove.color]
+  let detail = null
+  if (result) {
+    detail = t.reasons[result.reason]
+  } else if (lastMove?.type === 'pass') {
+    detail = { black: t.blackPassed, white: t.whitePassed }[lastMove.color]
   } else if (lastMove) {
     const played = { black: t.blackPlayed, white: t.whitePlayed }[lastMove.color]
-    last = played(pointLabel(lastMove.x, lastMove.y))
+    detail = played(pointLabel(lastMove.x, lastMove.y))
   }
 
   return (
@@ -139,9 +144,18 @@ function StartedGameView({ game, scoring, me, refresh }: StartedGameViewProps) {
       <VStack role="status" gap={0} textAlign="center">
         <Text fontWeight="bold">{status}</Text>
         <Text fontSize="sm" color="gray.400" minH="1.5em">
-          {last}
+          {detail}
         </Text>
       </VStack>
+      {result?.score && <Scores title={t.finalScore} score={result.score} />}
+      {state.phase === 'scoring' && scoring && (
+        <ScorePanel scoring={scoring} mine={mine} disabled={sending !== null} onAct={act} />
+      )}
+      {state.phase === 'playing' && state.disputed && (
+        <Text fontSize="sm" maxW="600px" textAlign="center">
+          {t.disputed}
+        </Text>
+      )}
       {me && !mine && <Text color="gray.400">{t.notAPlayer}</Text>}
       <Text role="alert" color="red.400" minH="1.5em" textAlign="center">
         {failure && errorMessage(t, failure)}
