@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Rust server in `server/`, with axum and alloy: `GET /v1/health`, contract bindings, and startup checks of the chain and the factory
 - Game reads on the server: `GET /v1/games`, `GET /v1/games/{id}` and `GET /v1/games/{id}/scoring`, where `{id}` is the number of a game or the address of its contract
 - Game actions on the server, for two accounts that each have a key and an API token: `POST /v1/games` opens a game, `POST /v1/games/{id}/join` joins it, `POST /v1/games/{id}/actions` plays, passes or ends it, and `GET /v1/me` gives the account a token acts for. Contract errors are returned by name
+- Game board in the web app: open a game as Black or White, wait for the opponent, then play and pass on a board that shows coordinates, the last move, captures and whose turn it is. Each game is at the address of its contract, under `BASE_URL`
 - CI job for the server: formatting, Clippy and tests
 - CI job for the web app: formatting, lint and build
 

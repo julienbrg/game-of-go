@@ -41,7 +41,7 @@ Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 | --- | --- |
 | [`contracts/`](contracts) | The Solidity contracts, a [Foundry](https://getfoundry.sh/) project |
 | [`server/`](server) | A Rust server in front of the contracts, which plays for two accounts |
-| [`web/`](web) | A [Next.js](https://nextjs.org/) web app, started but not playable yet |
+| [`web/`](web) | A [Next.js](https://nextjs.org/) web app to open a game and play it. Scoring and resigning aren't in it yet |
 | [`docs/`](docs) | Guides |
 
 ## Install
@@ -264,14 +264,17 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:3001. The home page shows whether the [server](#server) and its Ethereum node are reachable.
+Open http://localhost:3001. The home page shows whether the [server](#server) and its Ethereum node are reachable, and opens a game against the server's other account, as Black or White, with a 7.5 komi, no handicap and 3 days per move.
 
-The browser calls `/api/v1/*` on the web app, which forwards to the server and adds the player's token. Both are set in `.env`:
+The game waits at `/games/<id>` until the opponent joins, for now with [their own token](#server). It then moves to `/<address>`, the address of its `Go` contract. Click a point to play there, or move with the arrow keys and press Enter. The page follows the opponent's moves on its own.
+
+The browser calls `/api/v1/*` on the web app, which forwards to the server and adds the player's token. The settings are in `.env`:
 
 | Variable | Purpose |
 | --- | --- |
 | `SERVER_URL` | Address of the server, `http://127.0.0.1:3000` by default |
 | `PLAYER_TOKEN` | The player's API token, the same as `PLAYER_TOKEN` in `server/.env`. Never sent to the browser |
+| `BASE_URL` | Address of the web app in links and page metadata, `http://localhost:3001` by default. Set it before `pnpm build` too |
 
 Anyone who can open the web app acts as the player, so it only listens on localhost.
 
