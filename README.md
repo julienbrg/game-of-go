@@ -41,7 +41,8 @@ Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 | --- | --- |
 | [`contracts/`](contracts) | The Solidity contracts, a [Foundry](https://getfoundry.sh/) project |
 | [`server/`](server) | A Rust server in front of the contracts, which plays for two accounts |
-| [`web/`](web) | A [Next.js](https://nextjs.org/) web app to open a game and play it. Scoring and resigning aren't in it yet |
+| [`web/`](web) | A [Next.js](https://nextjs.org/) web app to open a game and play it to the end |
+| [`.claude/skills/play-go/`](.claude/skills/play-go) | A [Claude Code](https://code.claude.com/docs/en/overview) skill that plays the opponent |
 | [`docs/`](docs) | Guides |
 
 ## Install
@@ -266,7 +267,7 @@ pnpm dev
 
 Open http://localhost:3001. The home page shows whether the [server](#server) and its Ethereum node are reachable, and opens a game against the server's other account, as Black or White, with a 7.5 komi, no handicap and 3 days per move.
 
-The game waits at `/games/<id>` until the opponent joins, for now with [their own token](#server). It then moves to `/<address>`, the address of its `Go` contract. Click a point to play there, or move with the arrow keys and press Enter. The page follows the opponent's moves on its own.
+The game waits at `/games/<id>` until the opponent joins, which can be [Claude](#play-against-claude). It then moves to `/<address>`, the address of its `Go` contract. Click a point to play there, or move with the arrow keys and press Enter. The page follows the opponent's moves on its own.
 
 After two passes in a row, the page shows the proposed score and marks the stones considered dead with a cross. Accept it, or dispute it to resume play: a game can only be disputed once, and then every stone left on the board counts. You can also resign at any time. Claiming a timeout and finalizing a score the opponent doesn't answer are only possible through the [server](#server) for now.
 
@@ -279,6 +280,20 @@ The browser calls `/api/v1/*` on the web app, which forwards to the server and a
 | `BASE_URL` | Address of the web app in links and page metadata, `http://localhost:3001` by default. Set it before `pnpm build` too |
 
 Anyone who can open the web app acts as the player, so it only listens on localhost.
+
+## Play against Claude
+
+With Anvil, the [server](#server) and the [web app](#web-app) running, open a game in the web app. Then start [Claude Code](https://code.claude.com/docs/en/overview) from the root of the repository and type:
+
+```
+/play-go
+```
+
+Claude joins the newest game opened for it, waits for its turns and plays until the game is over. It runs on Claude Opus 5.6 and chooses every move itself, with no Go engine. To pick a game, add its number: `/play-go 0`.
+
+Leave the session open while you play, and answer on the board. If the session stops, type `/play-go` again, in the same session or a new one: Claude resumes the game as long as Anvil is still running.
+
+The skill reads `CLAUDE_TOKEN` from the environment, then `.play/claude.env`, then `server/.env`. It doesn't use your token or either key.
 
 ## Support
 

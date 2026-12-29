@@ -21,3 +21,6 @@ out/
 
 # Rust build output
 /server/target/
+
+# Tokens of a local game
+/.play/
