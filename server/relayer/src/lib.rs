@@ -5,8 +5,10 @@ use std::{future::Future, time::Duration};
 
 use alloy::{
     eips::BlockNumberOrTag,
+    network::EthereumWallet,
     primitives::{Address, B256, ChainId},
     providers::{DynProvider, Provider, ProviderBuilder},
+    signers::local::PrivateKeySigner,
     transports::{TransportResult, http::reqwest::Url},
 };
 
@@ -43,13 +45,21 @@ pub struct Chain {
 }
 
 impl Chain {
-    /// Connects to a node, and checks its chain and the factory.
+    /// Connects to a node, and checks its chain and the factory. Transactions
+    /// can be sent from the accounts of `signers`.
     pub async fn connect(
         rpc_url: Url,
         expected: ChainId,
         factory: Address,
+        signers: [PrivateKeySigner; 2],
     ) -> Result<Self, ChainError> {
-        let provider = ProviderBuilder::new().connect_http(rpc_url).erased();
+        let [first, second] = signers;
+        let mut wallet = EthereumWallet::new(first);
+        wallet.register_signer(second);
+        let provider = ProviderBuilder::new()
+            .wallet(wallet)
+            .connect_http(rpc_url)
+            .erased();
 
         let actual = request(async { provider.get_chain_id().await }).await?;
         if expected == MAINNET || actual == MAINNET {
