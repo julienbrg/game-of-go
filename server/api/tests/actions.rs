@@ -4,10 +4,13 @@ mod common;
 
 use alloy::{
     node_bindings::{Anvil, AnvilInstance},
+    providers::{ProviderBuilder, ext::AnvilApi},
     transports::http::reqwest::Client,
 };
 use common::{CLAUDE_TOKEN, PLAYER_TOKEN, Server, body, deploy_factory};
 use serde_json::{Value, json};
+
+const ACTIONS: &str = "/v1/games/0/actions";
 
 struct Setup {
     node: AnvilInstance,
@@ -36,9 +39,44 @@ impl Setup {
         (status, body["error"]["code"].as_str().unwrap().to_owned())
     }
 
+    /// The player opens game 0 as Black, and Claude joins it.
+    async fn start(&self) {
+        self.ok(PLAYER_TOKEN, "/v1/games", json!({ "color": "black" }))
+            .await;
+        self.ok(CLAUDE_TOKEN, "/v1/games/0/join", Value::Null).await;
+    }
+
+    async fn act(&self, token: &str, action: Value) {
+        self.ok(token, ACTIONS, action).await;
+    }
+
+    async fn refusal(&self, token: &str, action: Value) -> (u16, String) {
+        self.error(token, ACTIONS, action).await
+    }
+
+    /// Mines a block `seconds` later.
+    async fn wait(&self, seconds: u64) {
+        let provider = ProviderBuilder::new().connect_http(self.node.endpoint_url());
+        provider.anvil_increase_time(seconds).await.unwrap();
+        provider.anvil_mine(Some(1), None).await.unwrap();
+    }
+
     async fn game(&self) -> Value {
         body(self.server.get("/v1/games/0").await).await
     }
+}
+
+fn play(x: u64, y: u64, move_count: u64) -> Value {
+    json!({ "type": "play", "x": x, "y": y, "moveCount": move_count })
+}
+
+/// An action that carries a move count
+fn at(kind: &str, move_count: u64) -> Value {
+    json!({ "type": kind, "moveCount": move_count })
+}
+
+fn stale() -> (u16, String) {
+    (409, "StaleMoveCount".to_owned())
 }
 
 fn refused(name: &str) -> (u16, String) {
@@ -109,7 +147,7 @@ async fn refuses_a_game_with_invalid_options() {
 #[tokio::test]
 async fn needs_a_token() {
     let setup = Setup::new().await;
-    for path in ["/v1/games", "/v1/games/0/join"] {
+    for path in ["/v1/games", "/v1/games/0/join", ACTIONS] {
         let url = format!("{}{path}", setup.server.url);
         let response = Client::new().post(url).send().await.unwrap();
         assert_eq!(response.status(), 401);
@@ -119,5 +157,173 @@ async fn needs_a_token() {
             .error("wrong", path, json!({ "color": "black" }))
             .await;
         assert_eq!(wrong, (401, "Unauthorized".to_owned()));
+    }
+}
+
+#[tokio::test]
+async fn plays_a_game_through_to_its_final_score() {
+    let setup = Setup::new().await;
+    setup.start().await;
+
+    // Claude's lone stone sits in the player's corner.
+    let mut count = 0;
+    for (x, y) in [(2, 0), (2, 1), (2, 2), (1, 2), (0, 2)] {
+        setup.act(PLAYER_TOKEN, play(x, y, count)).await;
+        let answer = if count == 0 {
+            play(0, 0, 1)
+        } else {
+            at("pass", count + 1)
+        };
+        setup.act(CLAUDE_TOKEN, answer).await;
+        count += 2;
+    }
+    setup.act(PLAYER_TOKEN, at("pass", count)).await;
+    assert_eq!(setup.game().await["state"]["phase"], "scoring");
+
+    let old = setup.refusal(CLAUDE_TOKEN, at("acceptScore", count)).await;
+    assert_eq!(old, stale());
+    let old = setup.refusal(CLAUDE_TOKEN, at("disputeScore", count)).await;
+    assert_eq!(old, stale());
+    let early = setup.refusal(CLAUDE_TOKEN, json!({ "type": "finalizeScore" }));
+    assert_eq!(early.await, refused("ScoringWindowStillOpen"));
+
+    count += 1;
+    setup.act(CLAUDE_TOKEN, at("acceptScore", count)).await;
+    setup.act(PLAYER_TOKEN, at("acceptScore", count)).await;
+    let state = &setup.game().await["state"];
+    assert_eq!(state["phase"], "finished");
+    assert_eq!(
+        state["result"],
+        json!({
+            "outcome": "blackWins",
+            "reason": "score",
+            "score": { "black": 361.0, "white": 7.5 },
+        })
+    );
+}
+
+#[tokio::test]
+async fn returns_contract_errors_by_name() {
+    let setup = Setup::new().await;
+    setup
+        .ok(PLAYER_TOKEN, "/v1/games", json!({ "color": "black" }))
+        .await;
+    assert_eq!(
+        setup.refusal(PLAYER_TOKEN, play(0, 0, 0)).await,
+        (409, "GameNotStarted".to_owned())
+    );
+    setup
+        .ok(CLAUDE_TOKEN, "/v1/games/0/join", Value::Null)
+        .await;
+
+    let early = setup.refusal(CLAUDE_TOKEN, play(0, 0, 0)).await;
+    assert_eq!(early, refused("NotYourTurn"));
+    let outside = setup.refusal(PLAYER_TOKEN, play(19, 0, 0)).await;
+    assert_eq!(outside, refused("OffBoard"));
+    let early = setup.refusal(CLAUDE_TOKEN, at("acceptScore", 0)).await;
+    assert_eq!(early, refused("NotInScoringPhase"));
+    let early = setup.refusal(CLAUDE_TOKEN, json!({ "type": "claimTimeout" }));
+    assert_eq!(early.await, refused("MoveTimeNotElapsed"));
+
+    // A ko: Black takes at (2, 1), and White can't take back at once.
+    let moves = [
+        (1, 0),
+        (2, 0),
+        (0, 1),
+        (3, 1),
+        (1, 2),
+        (2, 2),
+        (9, 9),
+        (1, 1),
+        (2, 1),
+    ];
+    for (count, (x, y)) in (0..).zip(moves) {
+        let token = [PLAYER_TOKEN, CLAUDE_TOKEN][count as usize % 2];
+        setup.act(token, play(x, y, count)).await;
+    }
+    let ko = setup.refusal(CLAUDE_TOKEN, play(1, 1, 9)).await;
+    assert_eq!(ko, refused("KoViolation"));
+    let occupied = setup.refusal(CLAUDE_TOKEN, play(9, 9, 9)).await;
+    assert_eq!(occupied, refused("Occupied"));
+    let suicide = setup.refusal(CLAUDE_TOKEN, play(0, 0, 9)).await;
+    assert_eq!(suicide, refused("SuicideForbidden"));
+}
+
+#[tokio::test]
+async fn plays_a_move_sent_twice_only_once() {
+    let setup = Setup::new().await;
+    setup.start().await;
+
+    let pass = at("pass", 0);
+    let (first, second) = tokio::join!(
+        setup.server.post(PLAYER_TOKEN, ACTIONS, &pass),
+        setup.server.post(PLAYER_TOKEN, ACTIONS, &pass),
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 409]);
+    assert_eq!(setup.game().await["state"]["moveCount"], 1);
+}
+
+#[tokio::test]
+async fn disputes_a_score_and_resigns() {
+    let setup = Setup::new().await;
+    setup.start().await;
+    setup.act(PLAYER_TOKEN, at("pass", 0)).await;
+    setup.act(CLAUDE_TOKEN, at("pass", 1)).await;
+
+    setup.act(PLAYER_TOKEN, at("disputeScore", 2)).await;
+    let state = &setup.game().await["state"];
+    assert_eq!(state["phase"], "playing");
+    assert_eq!(state["turn"], "black");
+    assert_eq!(state["disputed"], true);
+
+    setup.act(CLAUDE_TOKEN, json!({ "type": "resign" })).await;
+    let result = &setup.game().await["state"]["result"];
+    assert_eq!(result["outcome"], "blackWins");
+    assert_eq!(result["reason"], "resignation");
+    let late = setup.refusal(PLAYER_TOKEN, json!({ "type": "resign" }));
+    assert_eq!(late.await, refused("GameNotActive"));
+}
+
+#[tokio::test]
+async fn ends_a_game_once_the_time_is_over() {
+    let setup = Setup::new().await;
+    setup.start().await;
+    setup.wait(3 * 24 * 60 * 60 + 1).await;
+    setup
+        .act(CLAUDE_TOKEN, json!({ "type": "claimTimeout" }))
+        .await;
+    let result = &setup.game().await["state"]["result"];
+    assert_eq!(result["outcome"], "whiteWins");
+    assert_eq!(result["reason"], "timeout");
+
+    let setup = Setup::new().await;
+    setup.start().await;
+    setup.act(PLAYER_TOKEN, at("pass", 0)).await;
+    setup.act(CLAUDE_TOKEN, at("pass", 1)).await;
+    setup.wait(24 * 60 * 60 + 1).await;
+    setup
+        .act(PLAYER_TOKEN, json!({ "type": "finalizeScore" }))
+        .await;
+    assert_eq!(
+        setup.game().await["state"]["result"]["outcome"],
+        "whiteWins"
+    );
+}
+
+#[tokio::test]
+async fn refuses_an_invalid_action() {
+    let setup = Setup::new().await;
+    for action in [
+        json!({}),
+        json!({ "type": "undo" }),
+        json!({ "type": "pass" }),
+        json!({ "type": "play", "x": -1, "y": 0, "moveCount": 0 }),
+    ] {
+        assert_eq!(
+            setup.refusal(PLAYER_TOKEN, action).await,
+            (400, "InvalidBody".to_owned())
+        );
     }
 }
