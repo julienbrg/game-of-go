@@ -654,7 +654,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
     },
     reasons: {
       score: 'По очкам',
-      resignation: 'Соперник сдался',
+      resignation: 'Один из игроков сдался',
       timeout: 'По времени',
       agreement: 'По соглашению',
     },

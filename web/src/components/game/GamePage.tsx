@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useGame } from '@/hooks/useGame'
 import { useTranslation } from '@/hooks/useTranslation'
-import { type Action, type Color, type Game, type GameState, type Me } from '@/utils/api'
+import type { Action, Color, Game, GameState, Me, Scoring } from '@/utils/api'
 import { errorCode, sendAction } from '@/utils/api'
 import { pointLabel } from '@/utils/board'
 import { Board } from './Board'
@@ -20,7 +20,7 @@ const isStarted = (game: Game): game is StartedGame => game.address !== null && 
 export function GamePage({ gameRef, baseUrl }: { gameRef: string; baseUrl: string }) {
   const t = useTranslation().game
   const router = useRouter()
-  const { game, me, error, refresh } = useGame(gameRef)
+  const { game, scoring, me, error, refresh } = useGame(gameRef)
   const address = game?.address
 
   useEffect(() => {
@@ -46,7 +46,7 @@ export function GamePage({ gameRef, baseUrl }: { gameRef: string; baseUrl: strin
         </Text>
       )}
       {isStarted(game) ? (
-        <StartedGameView game={game} me={me} refresh={refresh} />
+        <StartedGameView game={game} scoring={scoring} me={me} refresh={refresh} />
       ) : (
         <VStack role="status" gap={2} py={10} textAlign="center">
           <Text fontSize="lg">{game.status === 'withdrawn' ? t.withdrawn : t.waiting}</Text>
@@ -67,9 +67,14 @@ function GameLink({ url }: { url: string }) {
   )
 }
 
-type StartedGameViewProps = { game: StartedGame; me: Me | null; refresh: () => Promise<void> }
+type StartedGameViewProps = {
+  game: StartedGame
+  scoring: Scoring | null
+  me: Me | null
+  refresh: () => Promise<void>
+}
 
-function StartedGameView({ game, me, refresh }: StartedGameViewProps) {
+function StartedGameView({ game, scoring, me, refresh }: StartedGameViewProps) {
   const t = useTranslation().game
   const [sending, setSending] = useState<Action | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -144,6 +149,7 @@ function StartedGameView({ game, me, refresh }: StartedGameViewProps) {
       <Board
         board={state.board}
         lastMove={lastMove?.type === 'play' ? lastMove : null}
+        dead={scoring?.dead ?? []}
         pending={sending?.type === 'play' && mine ? { ...sending, color: mine } : null}
         playable={myTurn && !sending}
         onPlay={point => act({ type: 'play', ...point, moveCount: state.moveCount })}

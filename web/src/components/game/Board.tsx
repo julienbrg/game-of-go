@@ -12,6 +12,8 @@ type BoardProps = {
   /** 19 strings: `board[y][x]` is `.`, `B` or `W` */
   board: string[]
   lastMove: Point | null
+  /** Stones the proposed score leaves out */
+  dead: Point[]
   /** A stone being played, not confirmed yet */
   pending: (Point & { color: Color }) | null
   playable: boolean
@@ -31,11 +33,13 @@ const moves: Record<string, Point> = {
   ArrowDown: { x: 0, y: 1 },
 }
 
-export function Board({ board, lastMove, pending, playable, onPlay }: BoardProps) {
+export function Board({ board, lastMove, dead, pending, playable, onPlay }: BoardProps) {
   const t = useTranslation().game
   const grid = useRef<HTMLDivElement>(null)
   // Only one point is in the tab order, and the arrow keys move between points
   const [active, setActive] = useState<Point>({ x: 9, y: 9 })
+
+  const deadPoints = new Set(dead.map(({ x, y }) => pointLabel(x, y)))
 
   const handleKeyDown = (event: KeyboardEvent) => {
     const move = moves[event.key]
@@ -98,6 +102,7 @@ export function Board({ board, lastMove, pending, playable, onPlay }: BoardProps
             {lines.map(x => {
               const isPending = pending?.x === x && pending.y === y
               const isLast = lastMove?.x === x && lastMove.y === y
+              const isDead = deadPoints.has(pointLabel(x, y))
               const stone = isPending
                 ? pending.color
                 : { B: 'black' as const, W: 'white' as const }[board[y][x]]
@@ -105,6 +110,7 @@ export function Board({ board, lastMove, pending, playable, onPlay }: BoardProps
                 pointLabel(x, y),
                 stone ? { black: t.blackStone, white: t.whiteStone }[stone] : t.empty,
                 isLast && t.lastMove,
+                isDead && t.dead,
               ]
 
               return (
@@ -122,6 +128,7 @@ export function Board({ board, lastMove, pending, playable, onPlay }: BoardProps
                     stone && styles[stone],
                     isPending && styles.pending,
                     isLast && styles.last,
+                    isDead && styles.dead,
                   ]
                     .filter(Boolean)
                     .join(' ')}
