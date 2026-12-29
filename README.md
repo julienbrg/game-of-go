@@ -187,7 +187,17 @@ curl http://127.0.0.1:3000/v1/health
 | Method and path | Purpose |
 | --- | --- |
 | `GET /v1/health` | Chain id, latest block and its age in seconds. `503` if the node is unreachable |
+| `GET /v1/games` | All games, newest first, including those waiting for an opponent. `offset` skips games, and `limit` is 50 by default, 100 at most |
+| `GET /v1/games/{id}` | Players, options and, once the game has started, its board, turn, move count, captures, last move, phase and result |
+| `GET /v1/games/{id}/scoring` | Proposed scores, dead stones, acceptances and deadline. `409` outside the scoring phase |
 | `POST /v1/games/{id}/actions` | Placeholder, always answers `501` |
+
+`{id}` is the number of a game, or the address of its `Go` contract once it has started. An unknown game returns `404`.
+
+- The board is a list of 19 strings, one per row from `y = 0`, with `.`, `B` or `W` for each `x`
+- Komi and scores are in points, and times in Unix seconds
+- `lastMove` is `null` before the first move, or if the node doesn't return the game's events
+- Everything in one answer is read at the same block, whose number is in `block`
 
 The server has no authentication yet: keep it on localhost. It refuses to start on Ethereum mainnet.
 
