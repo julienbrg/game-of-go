@@ -4,6 +4,7 @@
  */
 
 import { Language } from '@/utils/i18n'
+import { GameTranslations, gameTranslations } from './game'
 
 // Russian has three plural forms (unlike English's two); this picks the right one
 // for a count so translation strings don't need to repeat the modulo logic inline.
@@ -35,6 +36,7 @@ type TranslationKeys = {
       unreachable: string
     }
   }
+  game: GameTranslations
   navigation: {
     settings: string
   }
@@ -447,6 +449,7 @@ export const translations: Translations = {
         unreachable: 'The server is unreachable',
       },
     },
+    game: gameTranslations.en,
     navigation: {
       settings: 'Settings',
     },
@@ -926,6 +929,7 @@ export const translations: Translations = {
         unreachable: '无法访问服务器',
       },
     },
+    game: gameTranslations.zh,
     navigation: {
       settings: '设置',
     },
@@ -1373,6 +1377,7 @@ export const translations: Translations = {
         unreachable: 'सर्वर उपलब्ध नहीं है',
       },
     },
+    game: gameTranslations.hi,
     navigation: {
       settings: 'सेटिंग्स',
     },
@@ -1852,6 +1857,7 @@ export const translations: Translations = {
         unreachable: 'No se puede acceder al servidor',
       },
     },
+    game: gameTranslations.es,
     navigation: {
       settings: 'Configuración',
     },
@@ -2357,6 +2363,7 @@ export const translations: Translations = {
         unreachable: 'Le serveur est injoignable',
       },
     },
+    game: gameTranslations.fr,
     navigation: {
       settings: 'Paramètres',
     },
@@ -2864,6 +2871,7 @@ export const translations: Translations = {
         unreachable: 'لا يمكن الوصول إلى الخادم',
       },
     },
+    game: gameTranslations.ar,
     navigation: {
       settings: 'الإعدادات',
     },
@@ -3338,6 +3346,7 @@ export const translations: Translations = {
         unreachable: 'সার্ভারে সংযোগ করা যাচ্ছে না',
       },
     },
+    game: gameTranslations.bn,
     navigation: {
       settings: 'সেটিংস',
     },
@@ -3823,6 +3832,7 @@ export const translations: Translations = {
         unreachable: 'Сервер недоступен',
       },
     },
+    game: gameTranslations.ru,
     navigation: {
       settings: 'Настройки',
     },
@@ -4323,6 +4333,7 @@ export const translations: Translations = {
         unreachable: 'O servidor está inacessível',
       },
     },
+    game: gameTranslations.pt,
     navigation: {
       settings: 'Configurações',
     },
@@ -4827,6 +4838,7 @@ export const translations: Translations = {
         unreachable: 'سرور دستیاب نہیں ہے',
       },
     },
+    game: gameTranslations.ur,
     navigation: {
       settings: 'ترتیبات',
     },

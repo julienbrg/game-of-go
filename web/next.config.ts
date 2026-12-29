@@ -44,6 +44,12 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ['@chakra-ui/react'],
   },
+  async rewrites() {
+    return [
+      { source: '/:address(0x[0-9a-fA-F]{40})', destination: '/game?address=:address' },
+      { source: '/games/:id(\\d+)', destination: '/game?id=:id' },
+    ]
+  },
   async headers() {
     return [
       {
