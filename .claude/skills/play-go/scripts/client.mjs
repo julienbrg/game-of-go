@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { parseEnv } from 'node:util'
 
 const ROOT = join(import.meta.dirname, '../../../..')
+const SEEN_FILE = join(ROOT, '.play/seen.json')
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:3000'
 const READ_TIMEOUT_MS = 10_000
 // Longer than the server waits for a transaction
@@ -32,9 +33,10 @@ function loadConfig() {
     ['server/.env', () => readEnvFile('server/.env')],
   ]
   for (const [source, read] of sources) {
-    const { CLAUDE_TOKEN: token, SERVER_URL } = read()
+    const { CLAUDE_TOKEN: token, SERVER_URL, LISTEN } = read()
     if (token) {
-      const url = process.env.SERVER_URL || SERVER_URL || DEFAULT_SERVER_URL
+      const url =
+        process.env.SERVER_URL || SERVER_URL || (LISTEN ? `http://${LISTEN}` : DEFAULT_SERVER_URL)
       if (!URL.canParse(url)) throw new GameError('InvalidConfig', 'SERVER_URL is not a URL')
       return { source, token, url }
     }
@@ -80,9 +82,34 @@ async function request(method, path, body) {
   throw new GameError(code, message)
 }
 
-export const getMe = () => request('GET', '/v1/me')
+let me
+export const getMe = async () => (me ??= await request('GET', '/v1/me'))
 export const getGames = offset => request('GET', `/v1/games?offset=${offset}&limit=100`)
 export const getGame = id => request('GET', `/v1/games/${id}`)
 export const getScoring = id => request('GET', `/v1/games/${id}/scoring`)
 export const joinGame = id => request('POST', `/v1/games/${id}/join`)
 export const sendAction = (id, action) => request('POST', `/v1/games/${id}/actions`, action)
+
+function readSeen() {
+  try {
+    return JSON.parse(readFileSync(SEEN_FILE, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+/** Remembers the move count of the position just printed. */
+export function saveSeen(game) {
+  mkdirSync(dirname(SEEN_FILE), { recursive: true })
+  const seen = { ...readSeen(), [game.address]: game.state.moveCount }
+  writeFileSync(SEEN_FILE, JSON.stringify(seen))
+}
+
+/** The move count last printed, so that the server refuses an action on a position not seen yet. */
+export function lastSeen(game) {
+  const moveCount = readSeen()[game.address]
+  if (moveCount === undefined) {
+    throw new GameError('StaleMoveCount', `Game ${game.id} has not been printed yet`)
+  }
+  return moveCount
+}

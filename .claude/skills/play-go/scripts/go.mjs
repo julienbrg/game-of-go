@@ -1,4 +1,14 @@
-import { GameError, getGame, getGames, getMe, getScoring, joinGame, sendAction } from './client.mjs'
+import {
+  GameError,
+  getGame,
+  getGames,
+  getMe,
+  getScoring,
+  joinGame,
+  lastSeen,
+  saveSeen,
+  sendAction,
+} from './client.mjs'
 import { drawBoard, groupsInAtari, parsePoint, pointName } from './board.mjs'
 
 const POLL_MS = 2_000
@@ -26,7 +36,7 @@ const HINTS = {
   NotInScoringPhase: 'Run show to see the phase of the game.',
   GameNotStarted: 'Run start with the number of this game to join it.',
   GameNotOpen: 'Run show to see the game.',
-  StaleMoveCount: 'The game has changed: run show.',
+  StaleMoveCount: 'Run show, then decide again.',
   TransactionReverted: 'The game has changed: run show.',
   TransactionUnconfirmed: 'It may still have gone through: run show before anything else.',
   NoSuchGame: 'The node may have restarted, which loses its games. Run start to look for another.',
@@ -44,6 +54,7 @@ const OUTCOMES = {
   canceled: 'Canceled, no winner',
 }
 
+const isPast = deadline => deadline < Date.now() / 1000
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function colorOf(game, me) {
@@ -67,11 +78,18 @@ function describeScoring(scoring, mine) {
     `Proposed score, komi included: ${describeScore(score)}`,
     `Stones marked dead, in lowercase on the board: ${dead.map(pointName).join(' ') || 'none'}`,
     `Black: ${names('black')}. White: ${names('white')}.`,
-    ...(accepted[mine] ? ['Nothing to do: run wait.'] : ['Accept or dispute this score.']),
+    !accepted[mine]
+      ? 'Accept or dispute this score.'
+      : isPast(scoring.deadline)
+        ? 'THE OTHER PLAYER RAN OUT OF TIME to answer.'
+        : 'Nothing to do: run wait.',
   ]
 }
 
 function describeTurn(state, mine) {
+  if (state.turn !== mine && isPast(state.turnDeadline)) {
+    return 'THE OTHER PLAYER RAN OUT OF TIME to play.'
+  }
   const minutes = Math.floor((state.turnDeadline - Date.now() / 1000) / 60)
   const time = minutes < 0 ? 'the time limit has passed' : `${minutes} minutes left`
   return state.turn === mine
@@ -108,10 +126,12 @@ function printGame({ game, mine, scoring }) {
   else if (scoring) lines.push('SCORING', ...describeScoring(scoring, mine))
   else lines.push(describeTurn(state, mine))
   console.log(lines.join('\n'))
+  saveSeen(game)
 }
 
 /** Reads a started game. The proposal can disappear between both reads, so it tries again. */
-async function readGame(id, me) {
+async function readGame(id) {
+  const me = await getMe()
   for (let attempt = 0; attempt < 3; attempt++) {
     const game = await getGame(id)
     if (game.status !== 'started') {
@@ -147,7 +167,8 @@ async function poll(check) {
 }
 
 /** The games of this account that aren't over, newest first. */
-async function findGames(me) {
+async function findGames() {
+  const me = await getMe()
   const found = []
   for (let offset = 0, total = 1; offset < total; offset += PAGE_SIZE) {
     const page = await getGames(offset)
@@ -167,9 +188,8 @@ async function findGames(me) {
 async function start(id) {
   let game
   if (id === undefined) {
-    const me = await getMe()
     const games = await poll(async () => {
-      const found = await findGames(me)
+      const found = await findGames()
       return found.length > 0 && found
     })
     if (!games) return console.log('STILL WAITING for a game opened for you. Run start again.')
@@ -190,24 +210,25 @@ async function start(id) {
 }
 
 async function wait(id) {
-  const me = await getMe()
   const current = await poll(async () => {
-    const read = await readGame(id, me)
+    const read = await readGame(id)
     const { state } = read.game
+    if (state.phase === 'finished') return read
     const waiting = read.scoring ? read.scoring.accepted[read.mine] : state.turn !== read.mine
-    return (state.phase === 'finished' || !waiting) && read
+    const deadline = read.scoring ? read.scoring.deadline : state.turnDeadline
+    return (!waiting || isPast(deadline)) && read
   })
   if (current) printGame(current)
   else console.log(`STILL WAITING for the other player. Run wait ${id} again.`)
 }
 
 async function show(id) {
-  printGame(await readGame(id, await getMe()))
+  printGame(await readGame(id))
 }
 
 async function act(id, action, done) {
-  const { game } = await readGame(id, await getMe())
-  await sendAction(id, { moveCount: game.state.moveCount, ...action })
+  const { game } = await readGame(id)
+  await sendAction(id, { moveCount: lastSeen(game), ...action })
   console.log(done)
 }
 

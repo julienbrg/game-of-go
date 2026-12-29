@@ -19,7 +19,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/go.mjs" <command>
 | Command | Purpose |
 | --- | --- |
 | `start` | Find the newest game that isn't over, and join it if needed. If there is none, wait for one |
-| `start <game>` | The same, for a given game |
+| `start <game>` | The same, for a given game. Needed for a game open to anyone, which `start` alone doesn't look for |
 | `wait <game>` | Wait until you have something to do, then print the game |
 | `show <game>` | Print the game now |
 | `play <game> <point>` | Play a stone, for example `play 0 D4` |
@@ -42,6 +42,7 @@ Repeat until the script prints `GAME OVER`:
 2. If it says `STILL WAITING`, run it again.
 3. If it is your turn, read the board and choose a move, then `play` or `pass`.
 4. If it says `SCORING`, accept or dispute.
+5. If it says `THE OTHER PLAYER RAN OUT OF TIME`, tell the person and stop: the script can't end the game for that.
 
 Give `start` and `wait` a Bash `timeout` of `600000`, and run them in the foreground. People can take a long time to move, so waiting many times in a row is normal. Don't end your turn while the game is on, and don't ask the person whether to go on: they answer on the board. Between commands, write at most a short line on your move.
 
@@ -65,15 +66,17 @@ Don't fill your own eyes, or play inside territory that is already settled.
 The script prints the name of the error, and what to do next.
 
 - `Occupied`, `SuicideForbidden` and `KoViolation` mean that the move is illegal. It is still your turn: read the board again and choose another point. After `KoViolation`, play elsewhere first.
-- `TransactionUnconfirmed` means that your action may have gone through. Run `show` before anything else, or you could play or pass twice.
-- `NoToken`, `Unauthorized`, `ServerUnavailable` and `NodeUnavailable` need the person: tell them what the script says, and stop.
+- `TransactionUnconfirmed` means that your action may have gone through. Run `show` before anything else.
+- `StaleMoveCount` means that the game has moved on since the board you last saw. Run `show`, then decide again.
+- `ServerUnavailable` and `NodeUnavailable` may not last. Run `wait` once, or `start` if you have no game yet: both keep trying for a minute. If they fail too, tell the person what the script says, and stop.
+- `NoToken` and `Unauthorized` need the person: tell them what the script says, and stop.
 
 ## Pass, resign, accept or dispute
 
 - **Pass** when no move gains anything: the borders are closed, and no group's life is in question. Two passes in a row end play, so if the person passes while there are still points to take, play on.
 - **Resign** when you are far behind and see no realistic way back. Don't resign over a single lost group in an open game.
 - **Accept** when the stones marked dead are dead, no dead stone is missing, and the scores look right. Accept a loss just as you accept a win.
-- **Dispute** only when the marking is wrong in a way that matters to the result. It can be done once per game. You then move first, and the next two passes in a row end the game with the board scored exactly as it stands: every dead stone still on it counts as alive, so capture yours to take before you pass.
+- **Dispute** only when the marking is wrong in a way that matters to the result. It can be done once per game. You then move first, and the next two passes in a row end the game with the board scored exactly as it stands: every dead stone still on it counts as alive, so capture the person's dead stones before you pass.
 
 ## Limits
 
