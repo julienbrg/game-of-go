@@ -1,10 +1,11 @@
 pub mod contracts;
+pub mod games;
 
 use std::{future::Future, time::Duration};
 
 use alloy::{
     eips::BlockNumberOrTag,
-    primitives::{Address, ChainId},
+    primitives::{Address, B256, ChainId},
     providers::{DynProvider, Provider, ProviderBuilder},
     transports::{TransportResult, http::reqwest::Url},
 };
@@ -29,6 +30,7 @@ pub enum ChainError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LatestBlock {
     pub number: u64,
+    pub hash: B256,
     /// Unix seconds
     pub timestamp: u64,
 }
@@ -37,6 +39,7 @@ pub struct LatestBlock {
 pub struct Chain {
     provider: DynProvider,
     id: ChainId,
+    factory: Address,
 }
 
 impl Chain {
@@ -65,6 +68,7 @@ impl Chain {
         Ok(Self {
             provider,
             id: actual,
+            factory,
         })
     }
 
@@ -83,6 +87,7 @@ impl Chain {
 
         Ok(LatestBlock {
             number: block.header.number,
+            hash: block.header.hash,
             timestamp: block.header.timestamp,
         })
     }
