@@ -21,7 +21,7 @@ use crate::{
             GoFactory::{GameOpened, GameStarted, GoFactoryErrors},
         },
     },
-    games::{Color, GameRef, ReadError},
+    games::{Color, GameRef, ReadError, read},
 };
 
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -35,6 +35,8 @@ pub enum ActionError {
     Refused(&'static str),
     #[error("invalid options: {0}")]
     InvalidOptions(String),
+    #[error("the game has changed since move {seen}: it is at move {actual}")]
+    StaleMoveCount { seen: u64, actual: u64 },
     #[error("the transaction was mined but reverted")]
     Reverted,
     #[error("the node refused the transaction")]
@@ -88,6 +90,36 @@ impl NewGame {
             komiX2: U256::from(komi_x2 as u64),
             handicap: U256::from(self.handicap),
         })
+    }
+}
+
+/// The move count is the last one the client has seen. It guards the actions
+/// that would mean something else once the game has moved on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Action {
+    Play { x: u64, y: u64, move_count: u64 },
+    Pass { move_count: u64 },
+    Resign,
+    AcceptScore { move_count: u64 },
+    DisputeScore { move_count: u64 },
+    FinalizeScore,
+    ClaimTimeout,
+}
+
+impl Action {
+    fn move_count(self) -> Option<u64> {
+        match self {
+            Self::Play { move_count, .. }
+            | Self::Pass { move_count }
+            | Self::AcceptScore { move_count }
+            | Self::DisputeScore { move_count } => Some(move_count),
+            Self::Resign | Self::FinalizeScore | Self::ClaimTimeout => None,
+        }
     }
 }
 
@@ -163,6 +195,48 @@ impl Chain {
                 address: started.go,
                 sent: Sent::from(&receipt),
             })
+        })
+        .await
+    }
+
+    pub async fn act(
+        &self,
+        from: Address,
+        game: GameRef,
+        action: Action,
+    ) -> Result<Sent, ActionError> {
+        let chain = self.clone();
+        to_the_end(async move {
+            let _turn = chain.writes.lock().await;
+            let block = chain.latest_block().await?;
+            let address = chain
+                .find_game(&block, game)
+                .await?
+                .address
+                .ok_or(ReadError::GameNotStarted)?;
+            let go = chain.go(address);
+
+            if let Some(seen) = action.move_count() {
+                let actual = read(go.moveCount().block(block.hash.into()).call().into_future())
+                    .await?
+                    .saturating_to();
+                if seen != actual {
+                    return Err(ActionError::StaleMoveCount { seen, actual });
+                }
+            }
+
+            let receipt = match action {
+                Action::Play { x, y, .. } => {
+                    send(go.play(U256::from(x), U256::from(y)).from(from)).await
+                }
+                Action::Pass { .. } => send(go.pass().from(from)).await,
+                Action::Resign => send(go.resign().from(from)).await,
+                Action::AcceptScore { .. } => send(go.acceptScore().from(from)).await,
+                Action::DisputeScore { .. } => send(go.disputeScore().from(from)).await,
+                Action::FinalizeScore => send(go.finalizeScore().from(from)).await,
+                Action::ClaimTimeout => send(go.claimTimeout().from(from)).await,
+            }?;
+            Ok(Sent::from(&receipt))
         })
         .await
     }

@@ -287,7 +287,7 @@ impl Chain {
         GoFactory::new(self.factory, &self.provider)
     }
 
-    fn go(&self, address: Address) -> GoInstance<&DynProvider> {
+    pub(crate) fn go(&self, address: Address) -> GoInstance<&DynProvider> {
         Go::new(address, &self.provider)
     }
 
@@ -547,7 +547,7 @@ fn score(black_x2: I256, white_x2: I256) -> Score {
     }
 }
 
-async fn read<T>(
+pub(crate) async fn read<T>(
     call: impl Future<Output = Result<T, alloy::contract::Error>>,
 ) -> Result<T, ReadError> {
     tokio::time::timeout(NODE_TIMEOUT, call)

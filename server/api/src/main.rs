@@ -20,7 +20,6 @@ use alloy::{
 use axum::{
     Json, Router,
     extract::{FromRef, State},
-    http::StatusCode,
     routing::{get, post},
 };
 use relayer::{Chain, ChainError};
@@ -136,15 +135,6 @@ async fn health(State(chain): State<Chain>) -> Result<Json<Health>, ApiError> {
     }))
 }
 
-/// Placeholder: reads no body and sends nothing.
-async fn act() -> ApiError {
-    ApiError::new(
-        StatusCode::NOT_IMPLEMENTED,
-        "NotImplemented",
-        "Game actions are not implemented yet",
-    )
-}
-
 fn router(state: AppState) -> Router {
     let v1 = Router::new()
         .route("/health", get(health))
@@ -153,7 +143,7 @@ fn router(state: AppState) -> Router {
         .route("/games/{id}", get(games::get))
         .route("/games/{id}/scoring", get(games::scoring))
         .route("/games/{id}/join", post(actions::join))
-        .route("/games/{id}/actions", post(act));
+        .route("/games/{id}/actions", post(actions::act));
 
     Router::new().nest("/v1", v1).with_state(state)
 }

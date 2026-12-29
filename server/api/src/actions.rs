@@ -5,7 +5,7 @@ use axum::{
 };
 use relayer::{
     Chain,
-    actions::{ActionError, Joined, NewGame, Opened},
+    actions::{Action, ActionError, Joined, NewGame, Opened, Sent},
 };
 
 use crate::{auth::Account, error::ApiError, games::read_error};
@@ -19,6 +19,11 @@ fn action_error(error: ActionError) -> ApiError {
         ActionError::InvalidOptions(reason) => {
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "InvalidOptions", reason)
         }
+        ActionError::StaleMoveCount { seen, actual } => ApiError::new(
+            StatusCode::CONFLICT,
+            "StaleMoveCount",
+            format!("The game is at move {actual}, not {seen}: read it again"),
+        ),
         ActionError::Reverted => ApiError::new(
             StatusCode::CONFLICT,
             "TransactionReverted",
@@ -87,6 +92,20 @@ pub async fn join(
     let game = id.parse().map_err(read_error)?;
     chain
         .join_game(account.address, game)
+        .await
+        .map(Json)
+        .map_err(action_error)
+}
+
+pub async fn act(
+    account: Account,
+    State(chain): State<Chain>,
+    Path(id): Path<String>,
+    body: Result<Json<Action>, JsonRejection>,
+) -> Result<Json<Sent>, ApiError> {
+    let game = id.parse().map_err(read_error)?;
+    chain
+        .act(account.address, game, valid(body)?)
         .await
         .map(Json)
         .map_err(action_error)
