@@ -2,6 +2,7 @@
 
 import { Heading, Text, VStack } from '@chakra-ui/react'
 import { useEffect, useState } from 'react'
+import { NewGame } from '@/components/game/NewGame'
 import { useTranslation } from '@/hooks/useTranslation'
 
 const REFRESH_MS = 5_000
@@ -49,13 +50,14 @@ export default function Home() {
   }, [])
 
   return (
-    <VStack gap={4} py={20} textAlign="center">
+    <VStack gap={8} py={20} textAlign="center">
       <Heading as="h1" size="xl">
         Game of Go
       </Heading>
       <Text role="status" color={statusColors[status]}>
         {t.home.serverStatus[status]}
       </Text>
+      <NewGame />
     </VStack>
   )
 }
