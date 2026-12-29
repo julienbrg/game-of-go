@@ -37,10 +37,9 @@ export function useGame(ref: string) {
     // A slow answer must not replace a more recent one
     if (request < applied.current) return
     applied.current = request
-    if (next && !code) {
-      setGame(next)
-      setScoring(nextScoring)
-    }
+    if (next) setGame(next)
+    // There is only one proposal per game, so the last one read is still right after an error
+    if (!code) setScoring(nextScoring)
     setError(code)
   }, [ref])
 
