@@ -28,13 +28,12 @@ type TranslationKeys = {
     close: string
   }
   home: {
-    title: string
-    subtitle: string
-    greeting: string
-    greetingSubtitle: string
-    signMessage: string
-    messageSignedTitle: string
-    messageSignedDescription: (signature: string) => string
+    serverStatus: {
+      checking: string
+      reachable: string
+      nodeUnreachable: string
+      unreachable: string
+    }
   }
   navigation: {
     settings: string
@@ -441,13 +440,12 @@ export const translations: Translations = {
       close: 'Close',
     },
     home: {
-      title: 'Welcome!',
-      subtitle: "It's a pleasure to have you here!",
-      greeting: 'Hello Anon!',
-      greetingSubtitle: 'Sit back, relax, and build something cool!',
-      signMessage: 'Sign a message',
-      messageSignedTitle: 'Message Signed',
-      messageSignedDescription: signature => `Signature: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'Checking the server…',
+        reachable: 'The server is reachable',
+        nodeUnreachable: 'The server is reachable, but its Ethereum node is not',
+        unreachable: 'The server is unreachable',
+      },
     },
     navigation: {
       settings: 'Settings',
@@ -921,13 +919,12 @@ export const translations: Translations = {
       close: '关闭',
     },
     home: {
-      title: '欢迎！',
-      subtitle: '很高兴您来到这里！',
-      greeting: '你好，匿名用户！',
-      greetingSubtitle: '坐下来，放松，创造一些很酷的东西！',
-      signMessage: '签署消息',
-      messageSignedTitle: '消息已签署',
-      messageSignedDescription: signature => `签名：${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: '正在检查服务器…',
+        reachable: '服务器可以访问',
+        nodeUnreachable: '服务器可以访问，但其以太坊节点无法访问',
+        unreachable: '无法访问服务器',
+      },
     },
     navigation: {
       settings: '设置',
@@ -1369,13 +1366,12 @@ export const translations: Translations = {
       close: 'बंद करें',
     },
     home: {
-      title: 'स्वागत है!',
-      subtitle: 'आपका यहाँ स्वागत है!',
-      greeting: 'नमस्ते मित्र!',
-      greetingSubtitle: 'आराम से बैठें और कुछ शानदार बनाएं!',
-      signMessage: 'संदेश पर हस्ताक्षर करें',
-      messageSignedTitle: 'संदेश पर हस्ताक्षर हो गया',
-      messageSignedDescription: signature => `हस्ताक्षर: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'सर्वर की जाँच हो रही है…',
+        reachable: 'सर्वर उपलब्ध है',
+        nodeUnreachable: 'सर्वर उपलब्ध है, लेकिन उसका Ethereum नोड उपलब्ध नहीं है',
+        unreachable: 'सर्वर उपलब्ध नहीं है',
+      },
     },
     navigation: {
       settings: 'सेटिंग्स',
@@ -1849,13 +1845,12 @@ export const translations: Translations = {
       close: 'Cerrar',
     },
     home: {
-      title: '¡Bienvenido!',
-      subtitle: '¡Es un placer tenerte aquí!',
-      greeting: '¡Hola Anon!',
-      greetingSubtitle: '¡Siéntate, relájate y crea algo genial!',
-      signMessage: 'Firmar un mensaje',
-      messageSignedTitle: 'Mensaje firmado',
-      messageSignedDescription: signature => `Firma: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'Comprobando el servidor…',
+        reachable: 'El servidor está accesible',
+        nodeUnreachable: 'El servidor está accesible, pero su nodo de Ethereum no',
+        unreachable: 'No se puede acceder al servidor',
+      },
     },
     navigation: {
       settings: 'Configuración',
@@ -2355,13 +2350,12 @@ export const translations: Translations = {
       close: 'Fermer',
     },
     home: {
-      title: 'Bienvenue !',
-      subtitle: "C'est un plaisir de vous avoir ici !",
-      greeting: 'Bonjour Anon !',
-      greetingSubtitle: 'Détendez-vous et créez quelque chose de cool !',
-      signMessage: 'Signer un message',
-      messageSignedTitle: 'Message signé',
-      messageSignedDescription: signature => `Signature : ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'Vérification du serveur…',
+        reachable: 'Le serveur est joignable',
+        nodeUnreachable: 'Le serveur est joignable, mais pas son nœud Ethereum',
+        unreachable: 'Le serveur est injoignable',
+      },
     },
     navigation: {
       settings: 'Paramètres',
@@ -2863,13 +2857,12 @@ export const translations: Translations = {
       close: 'إغلاق',
     },
     home: {
-      title: 'مرحباً!',
-      subtitle: 'يسعدنا وجودك هنا!',
-      greeting: 'مرحبا أيها المجهول!',
-      greetingSubtitle: 'استرخ وابنِ شيئاً رائعاً!',
-      signMessage: 'توقيع رسالة',
-      messageSignedTitle: 'تم توقيع الرسالة',
-      messageSignedDescription: signature => `التوقيع: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'جارٍ التحقق من الخادم…',
+        reachable: 'يمكن الوصول إلى الخادم',
+        nodeUnreachable: 'يمكن الوصول إلى الخادم، لكن لا يمكن الوصول إلى عقدة Ethereum الخاصة به',
+        unreachable: 'لا يمكن الوصول إلى الخادم',
+      },
     },
     navigation: {
       settings: 'الإعدادات',
@@ -3338,13 +3331,12 @@ export const translations: Translations = {
       close: 'বন্ধ করুন',
     },
     home: {
-      title: 'স্বাগতম!',
-      subtitle: 'আপনাকে এখানে পেয়ে আনন্দিত!',
-      greeting: 'হ্যালো বন্ধু!',
-      greetingSubtitle: 'বসুন, আরাম করুন এবং কিছু দুর্দান্ত তৈরি করুন!',
-      signMessage: 'একটি বার্তায় স্বাক্ষর করুন',
-      messageSignedTitle: 'বার্তা স্বাক্ষরিত হয়েছে',
-      messageSignedDescription: signature => `স্বাক্ষর: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'সার্ভার পরীক্ষা করা হচ্ছে…',
+        reachable: 'সার্ভারে সংযোগ করা যাচ্ছে',
+        nodeUnreachable: 'সার্ভারে সংযোগ করা যাচ্ছে, কিন্তু এর Ethereum নোডে নয়',
+        unreachable: 'সার্ভারে সংযোগ করা যাচ্ছে না',
+      },
     },
     navigation: {
       settings: 'সেটিংস',
@@ -3824,13 +3816,12 @@ export const translations: Translations = {
       close: 'Закрыть',
     },
     home: {
-      title: 'Добро пожаловать!',
-      subtitle: 'Рады видеть вас здесь!',
-      greeting: 'Привет, незнакомец!',
-      greetingSubtitle: 'Расслабьтесь и создайте что-нибудь крутое!',
-      signMessage: 'Подписать сообщение',
-      messageSignedTitle: 'Сообщение подписано',
-      messageSignedDescription: signature => `Подпись: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'Проверка сервера…',
+        reachable: 'Сервер доступен',
+        nodeUnreachable: 'Сервер доступен, но его узел Ethereum недоступен',
+        unreachable: 'Сервер недоступен',
+      },
     },
     navigation: {
       settings: 'Настройки',
@@ -4325,13 +4316,12 @@ export const translations: Translations = {
       close: 'Fechar',
     },
     home: {
-      title: 'Bem-vindo!',
-      subtitle: 'É um prazer tê-lo aqui!',
-      greeting: 'Olá Anon!',
-      greetingSubtitle: 'Sente-se, relaxe e construa algo legal!',
-      signMessage: 'Assinar uma mensagem',
-      messageSignedTitle: 'Mensagem assinada',
-      messageSignedDescription: signature => `Assinatura: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'Verificando o servidor…',
+        reachable: 'O servidor está acessível',
+        nodeUnreachable: 'O servidor está acessível, mas o nó Ethereum dele não',
+        unreachable: 'O servidor está inacessível',
+      },
     },
     navigation: {
       settings: 'Configurações',
@@ -4830,13 +4820,12 @@ export const translations: Translations = {
       close: 'بند کریں',
     },
     home: {
-      title: 'خوش آمدید!',
-      subtitle: 'آپ کا یہاں ہونا خوشی کی بات ہے!',
-      greeting: 'ہیلو دوست!',
-      greetingSubtitle: 'آرام سے بیٹھیں اور کچھ شاندار بنائیں!',
-      signMessage: 'پیغام پر دستخط کریں',
-      messageSignedTitle: 'پیغام پر دستخط ہو گئے',
-      messageSignedDescription: signature => `دستخط: ${signature.substring(0, 20)}...`,
+      serverStatus: {
+        checking: 'سرور کی جانچ ہو رہی ہے…',
+        reachable: 'سرور دستیاب ہے',
+        nodeUnreachable: 'سرور دستیاب ہے، لیکن اس کا Ethereum نوڈ دستیاب نہیں',
+        unreachable: 'سرور دستیاب نہیں ہے',
+      },
     },
     navigation: {
       settings: 'ترتیبات',
