@@ -7,9 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Docs, linked from the README: a guide to playing a full game on a local node, and the rules in detail
-- Empty `web/` folder, for the web app
+- Next.js web app in `web/`, from the genji template, on port 3001: it forwards `/api/v1/*` to the server with the player's token, which never reaches the browser, and its home page shows whether the server is reachable
 - Rust server in `server/`, with axum and alloy: `GET /v1/health`, contract bindings, and startup checks of the chain and the factory. `POST /v1/games/{id}/actions` is a placeholder that answers `501`
 - CI job for the server: formatting, Clippy and tests
+- CI job for the web app: formatting, lint and build
 
 ### Changed
 
