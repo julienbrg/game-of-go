@@ -11,6 +11,7 @@ alloy.workspace = true
 axum.workspace = true
 relayer.workspace = true
 serde.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 

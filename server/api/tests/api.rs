@@ -2,9 +2,8 @@
 
 mod common;
 
-use alloy::{node_bindings::Anvil, primitives::Address, transports::http::reqwest::Client};
+use alloy::{node_bindings::Anvil, primitives::Address};
 use common::{Server, body, command, deploy_factory};
-use serde_json::json;
 
 /// Expects the server to stop at startup, and returns what it printed.
 fn startup_error(rpc_url: &str, chain_id: u64, factory: Address) -> String {
@@ -37,24 +36,6 @@ async fn health_fails_when_the_node_is_down() {
 
     assert_eq!(response.status(), 503);
     assert_eq!(body(response).await["error"]["code"], "NodeUnavailable");
-}
-
-#[tokio::test]
-async fn actions_are_not_implemented() {
-    let node = Anvil::new().spawn();
-    let server = Server::start(&node, deploy_factory(&node).await);
-
-    let action = json!({ "type": "play", "x": 3, "y": 3, "moveCount": 0 });
-    let response = Client::new()
-        .post(format!("{}/v1/games/0/actions", server.url))
-        .header("content-type", "application/json")
-        .body(action.to_string())
-        .send()
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), 501);
-    assert_eq!(body(response).await["error"]["code"], "NotImplemented");
 }
 
 #[test]

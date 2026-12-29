@@ -9,7 +9,7 @@ use alloy::{
     rpc::types::{Filter, Log},
     sol_types::SolEvent,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Chain, ChainError, LatestBlock, NODE_TIMEOUT,
@@ -65,7 +65,7 @@ pub enum GameStatus {
     Withdrawn,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Color {
     Black,
@@ -283,11 +283,11 @@ impl Chain {
         })
     }
 
-    fn factory(&self) -> GoFactoryInstance<&DynProvider> {
+    pub(crate) fn factory(&self) -> GoFactoryInstance<&DynProvider> {
         GoFactory::new(self.factory, &self.provider)
     }
 
-    fn go(&self, address: Address) -> GoInstance<&DynProvider> {
+    pub(crate) fn go(&self, address: Address) -> GoInstance<&DynProvider> {
         Go::new(address, &self.provider)
     }
 
@@ -331,7 +331,7 @@ impl Chain {
 
     /// An address is only looked for in the factory's list, so that the
     /// contract of someone else is never read as a game.
-    async fn find_game(
+    pub(crate) async fn find_game(
         &self,
         block: &LatestBlock,
         game: GameRef,
@@ -547,7 +547,7 @@ fn score(black_x2: I256, white_x2: I256) -> Score {
     }
 }
 
-async fn read<T>(
+pub(crate) async fn read<T>(
     call: impl Future<Output = Result<T, alloy::contract::Error>>,
 ) -> Result<T, ReadError> {
     tokio::time::timeout(NODE_TIMEOUT, call)

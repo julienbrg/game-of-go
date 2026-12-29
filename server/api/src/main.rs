@@ -1,3 +1,6 @@
+mod actions;
+mod auth;
+mod error;
 mod games;
 
 use std::{
@@ -5,22 +8,28 @@ use std::{
     net::SocketAddr,
     process::ExitCode,
     str::FromStr,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use alloy::{
     primitives::{Address, ChainId},
+    signers::local::PrivateKeySigner,
     transports::http::reqwest::Url,
 };
 use axum::{
     Json, Router,
-    extract::State,
-    http::StatusCode,
+    extract::{FromRef, State},
     routing::{get, post},
 };
 use relayer::{Chain, ChainError};
 use serde::Serialize;
 use tokio::net::TcpListener;
+
+use crate::{
+    auth::{Accounts, Token},
+    error::ApiError,
+};
 
 /// Names the variable but never its value, which can be a secret.
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +38,12 @@ enum StartupError {
     Missing(&'static str),
     #[error("{0} is invalid")]
     Invalid(&'static str),
+    #[error("{0} must have at least 32 characters, without spaces")]
+    InvalidToken(&'static str),
+    #[error("PLAYER_KEY and CLAUDE_KEY must be different")]
+    SameKey,
+    #[error("PLAYER_TOKEN and CLAUDE_TOKEN must be different")]
+    SameToken,
     #[error(transparent)]
     Chain(#[from] ChainError),
     #[error("cannot serve: {0}")]
@@ -40,15 +55,29 @@ struct Config {
     chain_id: ChainId,
     factory: Address,
     listen: SocketAddr,
+    signers: [PrivateKeySigner; 2],
+    accounts: Accounts,
 }
 
 impl Config {
     fn from_env() -> Result<Self, StartupError> {
+        let signers: [PrivateKeySigner; 2] = [required("PLAYER_KEY")?, required("CLAUDE_KEY")?];
+        let [player, claude] = [signers[0].address(), signers[1].address()];
+        if player == claude {
+            return Err(StartupError::SameKey);
+        }
+        let [player_token, claude_token] = [token("PLAYER_TOKEN")?, token("CLAUDE_TOKEN")?];
+        if player_token.is_same(&claude_token) {
+            return Err(StartupError::SameToken);
+        }
+
         Ok(Self {
             rpc_url: required("RPC_URL")?,
             chain_id: required("CHAIN_ID")?,
             factory: required("FACTORY_ADDRESS")?,
             listen: optional("LISTEN")?.unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 3000))),
+            signers,
+            accounts: Accounts(Arc::new([(player_token, player), (claude_token, claude)])),
         })
     }
 }
@@ -68,22 +97,17 @@ fn required<T: FromStr>(name: &'static str) -> Result<T, StartupError> {
     optional(name)?.ok_or(StartupError::Missing(name))
 }
 
-#[derive(Serialize)]
-struct ErrorBody {
-    error: ErrorDetail,
+fn token(name: &'static str) -> Result<Token, StartupError> {
+    required(name).map_err(|error| match error {
+        StartupError::Invalid(name) => StartupError::InvalidToken(name),
+        other => other,
+    })
 }
 
-#[derive(Serialize)]
-struct ErrorDetail {
-    code: &'static str,
-    message: &'static str,
-}
-
-type ApiError = (StatusCode, Json<ErrorBody>);
-
-fn api_error(status: StatusCode, code: &'static str, message: &'static str) -> ApiError {
-    let error = ErrorDetail { code, message };
-    (status, Json(ErrorBody { error }))
+#[derive(Clone, FromRef)]
+struct AppState {
+    chain: Chain,
+    accounts: Accounts,
 }
 
 #[derive(Serialize)]
@@ -95,16 +119,11 @@ struct Health {
     latest_block_age: u64,
 }
 
-fn node_unavailable() -> ApiError {
-    api_error(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "NodeUnavailable",
-        "The Ethereum node is unreachable",
-    )
-}
-
 async fn health(State(chain): State<Chain>) -> Result<Json<Health>, ApiError> {
-    let block = chain.latest_block().await.map_err(|_| node_unavailable())?;
+    let block = chain
+        .latest_block()
+        .await
+        .map_err(|_| ApiError::node_unavailable())?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
@@ -116,33 +135,36 @@ async fn health(State(chain): State<Chain>) -> Result<Json<Health>, ApiError> {
     }))
 }
 
-/// Placeholder: reads no body and sends nothing.
-async fn act() -> ApiError {
-    api_error(
-        StatusCode::NOT_IMPLEMENTED,
-        "NotImplemented",
-        "Game actions are not implemented yet",
-    )
-}
-
-fn router(chain: Chain) -> Router {
+fn router(state: AppState) -> Router {
     let v1 = Router::new()
         .route("/health", get(health))
-        .route("/games", get(games::list))
+        .route("/me", get(auth::me))
+        .route("/games", get(games::list).post(actions::open))
         .route("/games/{id}", get(games::get))
         .route("/games/{id}/scoring", get(games::scoring))
-        .route("/games/{id}/actions", post(act));
+        .route("/games/{id}/join", post(actions::join))
+        .route("/games/{id}/actions", post(actions::act));
 
-    Router::new().nest("/v1", v1).with_state(chain)
+    Router::new().nest("/v1", v1).with_state(state)
 }
 
 async fn run() -> Result<(), StartupError> {
     let config = Config::from_env()?;
-    let chain = Chain::connect(config.rpc_url, config.chain_id, config.factory).await?;
+    let chain = Chain::connect(
+        config.rpc_url,
+        config.chain_id,
+        config.factory,
+        config.signers,
+    )
+    .await?;
+    let state = AppState {
+        chain,
+        accounts: config.accounts,
+    };
     let listener = TcpListener::bind(config.listen).await?;
 
     println!("listening on http://{}", listener.local_addr()?);
-    axum::serve(listener, router(chain)).await?;
+    axum::serve(listener, router(state)).await?;
     Ok(())
 }
 

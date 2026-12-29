@@ -9,7 +9,7 @@ use relayer::{
 };
 use serde::Deserialize;
 
-use crate::{ApiError, api_error, node_unavailable};
+use crate::error::ApiError;
 
 const DEFAULT_LIMIT: u64 = 50;
 const MAX_LIMIT: u64 = 100;
@@ -29,19 +29,19 @@ fn default_limit() -> u64 {
 pub fn read_error(error: ReadError) -> ApiError {
     match error {
         ReadError::NoSuchGame => {
-            api_error(StatusCode::NOT_FOUND, "NoSuchGame", "There is no such game")
+            ApiError::new(StatusCode::NOT_FOUND, "NoSuchGame", "There is no such game")
         }
-        ReadError::GameNotStarted => api_error(
+        ReadError::GameNotStarted => ApiError::new(
             StatusCode::CONFLICT,
             "GameNotStarted",
             "The game has not started",
         ),
-        ReadError::NotInScoringPhase => api_error(
+        ReadError::NotInScoringPhase => ApiError::new(
             StatusCode::CONFLICT,
             "NotInScoringPhase",
             "The game is not in its scoring phase",
         ),
-        ReadError::Chain(_) => node_unavailable(),
+        ReadError::Chain(_) => ApiError::node_unavailable(),
     }
 }
 
@@ -53,7 +53,7 @@ pub async fn list(
         .ok()
         .filter(|page| (1..=MAX_LIMIT).contains(&page.limit));
     let Some(Query(page)) = page else {
-        return Err(api_error(
+        return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "InvalidQuery",
             "offset must be a number, and limit a number from 1 to 100",

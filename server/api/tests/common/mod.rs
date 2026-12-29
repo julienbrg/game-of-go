@@ -19,6 +19,12 @@ use alloy::{
 use relayer::contracts::go_factory::GoFactory;
 use serde_json::Value;
 
+/// Anvil's first two accounts
+pub const PLAYER_KEY: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+pub const CLAUDE_KEY: &str = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+pub const PLAYER_TOKEN: &str = "player-token-player-token-player-token";
+pub const CLAUDE_TOKEN: &str = "claude-token-claude-token-claude-token";
+
 pub struct Server {
     process: Child,
     pub url: String,
@@ -47,6 +53,18 @@ impl Server {
         let url = format!("{}{path}", self.url);
         Client::new().get(url).send().await.unwrap()
     }
+
+    pub async fn post(&self, token: &str, path: &str, json: &Value) -> (u16, Value) {
+        let response = Client::new()
+            .post(format!("{}{path}", self.url))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(json.to_string())
+            .send()
+            .await
+            .unwrap();
+        (response.status().as_u16(), body(response).await)
+    }
 }
 
 impl Drop for Server {
@@ -62,7 +80,11 @@ pub fn command(rpc_url: &str, chain_id: u64, factory: Address) -> Command {
         .env("RPC_URL", rpc_url)
         .env("CHAIN_ID", chain_id.to_string())
         .env("FACTORY_ADDRESS", factory.to_string())
-        .env("LISTEN", "127.0.0.1:0");
+        .env("LISTEN", "127.0.0.1:0")
+        .env("PLAYER_KEY", PLAYER_KEY)
+        .env("CLAUDE_KEY", CLAUDE_KEY)
+        .env("PLAYER_TOKEN", PLAYER_TOKEN)
+        .env("CLAUDE_TOKEN", CLAUDE_TOKEN);
     command
 }
 

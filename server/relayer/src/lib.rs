@@ -1,14 +1,18 @@
+pub mod actions;
 pub mod contracts;
 pub mod games;
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use alloy::{
     eips::BlockNumberOrTag,
+    network::EthereumWallet,
     primitives::{Address, B256, ChainId},
     providers::{DynProvider, Provider, ProviderBuilder},
+    signers::local::PrivateKeySigner,
     transports::{TransportResult, http::reqwest::Url},
 };
+use tokio::sync::Mutex;
 
 const MAINNET: ChainId = 1;
 const NODE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,16 +44,31 @@ pub struct Chain {
     provider: DynProvider,
     id: ChainId,
     factory: Address,
+    /// Held from the checks before a transaction until it is mined
+    writes: Arc<Mutex<()>>,
 }
 
 impl Chain {
-    /// Connects to a node, and checks its chain and the factory.
+    /// Connects to a node, and checks its chain and the factory. Transactions
+    /// can be sent from the accounts of `signers`.
     pub async fn connect(
         rpc_url: Url,
         expected: ChainId,
         factory: Address,
+        signers: [PrivateKeySigner; 2],
     ) -> Result<Self, ChainError> {
-        let provider = ProviderBuilder::new().connect_http(rpc_url).erased();
+        let [first, second] = signers;
+        let mut wallet = EthereumWallet::new(first);
+        wallet.register_signer(second);
+        // The default fillers count nonces on their own. That count is wrong for good
+        // after a failure, or once an account is also used outside the server.
+        let provider = ProviderBuilder::default()
+            .with_gas_estimation()
+            .with_simple_nonce_management()
+            .fetch_chain_id()
+            .wallet(wallet)
+            .connect_http(rpc_url)
+            .erased();
 
         let actual = request(async { provider.get_chain_id().await }).await?;
         if expected == MAINNET || actual == MAINNET {
@@ -69,6 +88,7 @@ impl Chain {
             provider,
             id: actual,
             factory,
+            writes: Arc::default(),
         })
     }
 
