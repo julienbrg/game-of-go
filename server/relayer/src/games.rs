@@ -402,7 +402,7 @@ impl Chain {
         let last_move = if state.moves.is_zero() {
             None
         } else {
-            self.last_move(block, address, state.moves, color).await?
+            self.last_move(block, address, state.moves, color).await
         };
 
         Ok(GameState {
@@ -434,25 +434,26 @@ impl Chain {
     }
 
     /// The contract doesn't store its last move, so it comes from its events.
-    /// `None` if the node no longer has them.
+    /// `None` if the node doesn't return them: the board is still worth reading.
     async fn last_move(
         &self,
         block: &LatestBlock,
         address: Address,
         move_count: U256,
         color: impl Fn(Address) -> Color,
-    ) -> Result<Option<LastMove>, ReadError> {
+    ) -> Option<LastMove> {
         let filter = Filter::new()
             .address(address)
             .event_signature(vec![Move::SIGNATURE_HASH, Pass::SIGNATURE_HASH])
             .from_block(0)
             .to_block(block.number);
-        let logs = request(async { self.provider.get_logs(&filter).await }).await?;
+        let logs = request(async { self.provider.get_logs(&filter).await })
+            .await
+            .ok()?;
 
-        Ok(logs
-            .iter()
+        logs.iter()
             .rev()
-            .find_map(|log| decode_move(log, move_count, &color)))
+            .find_map(|log| decode_move(log, move_count, &color))
     }
 }
 
