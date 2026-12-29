@@ -53,6 +53,18 @@ impl Server {
         let url = format!("{}{path}", self.url);
         Client::new().get(url).send().await.unwrap()
     }
+
+    pub async fn post(&self, token: &str, path: &str, json: &Value) -> (u16, Value) {
+        let response = Client::new()
+            .post(format!("{}{path}", self.url))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(json.to_string())
+            .send()
+            .await
+            .unwrap();
+        (response.status().as_u16(), body(response).await)
+    }
 }
 
 impl Drop for Server {

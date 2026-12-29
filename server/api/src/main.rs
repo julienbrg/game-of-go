@@ -1,3 +1,4 @@
+mod actions;
 mod auth;
 mod error;
 mod games;
@@ -148,9 +149,10 @@ fn router(state: AppState) -> Router {
     let v1 = Router::new()
         .route("/health", get(health))
         .route("/me", get(auth::me))
-        .route("/games", get(games::list))
+        .route("/games", get(games::list).post(actions::open))
         .route("/games/{id}", get(games::get))
         .route("/games/{id}/scoring", get(games::scoring))
+        .route("/games/{id}/join", post(actions::join))
         .route("/games/{id}/actions", post(act));
 
     Router::new().nest("/v1", v1).with_state(state)

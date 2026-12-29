@@ -1,7 +1,8 @@
+pub mod actions;
 pub mod contracts;
 pub mod games;
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use alloy::{
     eips::BlockNumberOrTag,
@@ -11,6 +12,7 @@ use alloy::{
     signers::local::PrivateKeySigner,
     transports::{TransportResult, http::reqwest::Url},
 };
+use tokio::sync::Mutex;
 
 const MAINNET: ChainId = 1;
 const NODE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -42,6 +44,8 @@ pub struct Chain {
     provider: DynProvider,
     id: ChainId,
     factory: Address,
+    /// Held from the checks before a transaction until it is mined
+    writes: Arc<Mutex<()>>,
 }
 
 impl Chain {
@@ -79,6 +83,7 @@ impl Chain {
             provider,
             id: actual,
             factory,
+            writes: Arc::default(),
         })
     }
 

@@ -44,7 +44,7 @@ pub struct Accounts(pub Arc<[(Token, Address); 2]>);
 /// The account that a request acts for. A handler that takes it needs a token.
 #[derive(Clone, Copy, Serialize)]
 pub struct Account {
-    address: Address,
+    pub address: Address,
     opponent: Address,
 }
 
