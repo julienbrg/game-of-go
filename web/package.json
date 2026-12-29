@@ -5,14 +5,14 @@
   "templateVersion": "3.5.0",
   "main": "index.js",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H localhost -p 3001",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H localhost -p 3001",
     "lint": "eslint .",
     "lint:a11y": "eslint . --no-ignore",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:a11y": "echo '⚠️  Run Lighthouse in Chrome DevTools or install pa11y: npx pa11y http://localhost:3000'"
+    "test:a11y": "echo '⚠️  Run Lighthouse in Chrome DevTools or install pa11y: npx pa11y http://localhost:3001'"
   },
   "dependencies": {
     "@chakra-ui/react": "^3.38.0",

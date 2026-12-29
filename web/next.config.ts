@@ -11,6 +11,8 @@ import type { NextConfig } from 'next'
 // tarball), and the endpoints referenced by the w3pk library.
 // 'unsafe-eval' is added in development only: React's development build
 // uses eval() for debugging features (it never does in production).
+// The app is served over plain HTTP on localhost, so there is no
+// upgrade-insecure-requests here and no Strict-Transport-Security below.
 const isDev = process.env.NODE_ENV === 'development'
 
 const contentSecurityPolicy = [
@@ -25,7 +27,6 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  'upgrade-insecure-requests',
 ].join('; ')
 
 const securityHeaders = [
@@ -36,10 +37,6 @@ const securityHeaders = [
   {
     key: 'Permissions-Policy',
     value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-  },
-  {
-    key: 'Strict-Transport-Security',
-    value: 'max-age=63072000; includeSubDomains; preload',
   },
 ]
 
