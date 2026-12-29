@@ -10,6 +10,7 @@ import type { Action, Color, Game, GameState, Me, Scoring } from '@/utils/api'
 import { errorCode, sendAction } from '@/utils/api'
 import { pointLabel } from '@/utils/board'
 import { Board } from './Board'
+import { ResignButton } from './ResignButton'
 import { ScorePanel, Scores } from './ScorePanel'
 import { errorMessage } from './errorMessage'
 
@@ -168,14 +169,19 @@ function StartedGameView({ game, scoring, me, refresh }: StartedGameViewProps) {
         playable={myTurn && !sending}
         onPlay={point => act({ type: 'play', ...point, moveCount: state.moveCount })}
       />
-      {mine && state.phase === 'playing' && (
-        <Button
-          variant="outline"
-          disabled={!myTurn || sending !== null}
-          onClick={() => act({ type: 'pass', moveCount: state.moveCount })}
-        >
-          {t.pass}
-        </Button>
+      {mine && !result && (
+        <Flex gap={3}>
+          {state.phase === 'playing' && (
+            <Button
+              variant="outline"
+              disabled={!myTurn || sending !== null}
+              onClick={() => act({ type: 'pass', moveCount: state.moveCount })}
+            >
+              {t.pass}
+            </Button>
+          )}
+          <ResignButton disabled={sending !== null} onResign={() => act({ type: 'resign' })} />
+        </Flex>
       )}
     </>
   )
