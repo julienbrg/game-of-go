@@ -2,6 +2,8 @@
 
 This guide plays a short game between two accounts on your own machine. It uses [Foundry](https://getfoundry.sh/): `forge` builds and deploys the contracts, `anvil` runs a local [Ethereum](https://ethereum.org/) node, and `cast` sends the transactions.
 
+To play against Claude in the browser instead, [one command](../README.md#play-against-claude) starts everything.
+
 The [rules](rules.md) are described separately.
 
 ## Install

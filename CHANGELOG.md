@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Game board in the web app: open a game as Black or White, wait for the opponent, then play and pass on a board that shows coordinates, the last move, captures and whose turn it is. Each game is at the address of its contract, under `BASE_URL`
 - End of the game in the web app: the proposed score with dead stones marked, accepting or disputing it, resigning after a confirmation, and the result with the reason the game ended
 - `/play-go`, a Claude Code skill that plays against the person: it joins the game opened for Claude, waits for its turns and plays until the game is over, choosing every move itself
+- `scripts/play.sh`, one command to start a local game: it checks the tools and ports, builds what has changed, starts Anvil, deploys the factory, then starts the server and the web app. Ctrl-C stops everything
 - CI job for the server: formatting, Clippy and tests
 - CI job for the web app: formatting, lint and build
 

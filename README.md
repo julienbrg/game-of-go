@@ -7,6 +7,30 @@ Built with [Foundry](https://book.getfoundry.sh/).
 - Live demo: https://go-onchain.netlify.app/
 - UI repo: https://github.com/julienbrg/go-onchain
 
+## Play against Claude
+
+One command starts a local game. You need [Foundry](https://getfoundry.sh/), [Rust](https://rustup.rs/), [Node.js](https://nodejs.org/) 24.22.1 or later, [pnpm](https://pnpm.io/) and [Claude Code](https://code.claude.com/docs/en/overview):
+
+```shell
+git clone --recurse-submodules https://github.com/julienbrg/game-of-go.git
+cd game-of-go
+./scripts/play.sh
+```
+
+It builds what has changed, starts an Anvil node, deploys the factory, then starts the server and the web app. The first start can take several minutes, and needs Internet access.
+
+1. Open http://localhost:3001 and start a game as Black or White.
+2. In another terminal, start Claude Code from the root of the repository and type `/play-go`. Claude joins the newest game opened for it, waits for its turns and plays until the game is over. To pick a game, add its number: `/play-go 0`.
+3. Answer on the board, and leave the Claude Code session open while you play.
+
+Claude runs on Opus 5.6 and chooses every move itself, with no Go engine. If its session stops, type `/play-go` again, in the same session or a new one: Claude resumes the game.
+
+Ctrl-C stops everything. **Stopping Anvil loses the games**, since they only exist on that node.
+
+The command needs ports 8545, 3000 and 3001. It creates new API tokens each time, and doesn't use or change your `.env` files. The logs are in `.play/logs/`.
+
+To start each part yourself, see [Deploy](#deploy), [Server](#server) and [Web app](#web-app).
+
 ## Docs
 
 - [Get started](docs/get-started.md): play a full game on a local node, from deploying the factory to the final score
@@ -43,6 +67,7 @@ Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 | [`server/`](server) | A Rust server in front of the contracts, which plays for two accounts |
 | [`web/`](web) | A [Next.js](https://nextjs.org/) web app to open a game and play it to the end |
 | [`.claude/skills/play-go/`](.claude/skills/play-go) | A [Claude Code](https://code.claude.com/docs/en/overview) skill that plays the opponent |
+| [`scripts/`](scripts) | The command that starts a local game |
 | [`docs/`](docs) | Guides |
 
 ## Install
@@ -281,19 +306,9 @@ The browser calls `/api/v1/*` on the web app, which forwards to the server and a
 
 Anyone who can open the web app acts as the player, so it only listens on localhost.
 
-## Play against Claude
+## Claude Code skill
 
-With Anvil, the [server](#server) and the [web app](#web-app) running, open a game in the web app. Then start [Claude Code](https://code.claude.com/docs/en/overview) from the root of the repository and type:
-
-```
-/play-go
-```
-
-Claude joins the newest game opened for it, waits for its turns and plays until the game is over. It runs on Claude Opus 5.6 and chooses every move itself, with no Go engine. To pick a game, add its number: `/play-go 0`.
-
-Leave the session open while you play, and answer on the board. If the session stops, type `/play-go` again, in the same session or a new one: Claude resumes the game as long as Anvil is still running.
-
-The skill reads `CLAUDE_TOKEN` from the environment, then `.play/claude.env`, then `server/.env`. It doesn't use your token or either key.
+[`/play-go`](.claude/skills/play-go/SKILL.md) works with the [server](#server) however you started it. It reads `CLAUDE_TOKEN` from the environment, then from `.play/claude.env`, which `scripts/play.sh` writes and deletes when it stops, then from `server/.env`. It doesn't use your token or either key.
 
 ## Support
 
