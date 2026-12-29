@@ -40,7 +40,7 @@ Komi is not a difference: Tromp-Taylor allows it by prior agreement.
 | Folder | Contents |
 | --- | --- |
 | [`contracts/`](contracts) | The Solidity contracts, a [Foundry](https://getfoundry.sh/) project |
-| [`server/`](server) | A Rust server in front of the contracts, started but not playable yet |
+| [`server/`](server) | A Rust server in front of the contracts, which plays for two accounts |
 | [`web/`](web) | A [Next.js](https://nextjs.org/) web app, started but not playable yet |
 | [`docs/`](docs) | Guides |
 
@@ -171,7 +171,15 @@ With Anvil running and the factory [deployed](#deploy), create the configuration
 cp .env.example .env
 ```
 
-Set `FACTORY_ADDRESS` in `.env`, then start the server:
+Set these in `.env`:
+
+| Variable | Purpose |
+| --- | --- |
+| `FACTORY_ADDRESS` | Address printed by the deployment script |
+| `PLAYER_KEY`, `CLAUDE_KEY` | Private keys of the two accounts the server plays for. The example has Anvil's first two, which are public: never use them on a live network |
+| `PLAYER_TOKEN`, `CLAUDE_TOKEN` | API tokens of these accounts, at least 32 characters each. Generate each one with `openssl rand -hex 32` |
+
+Then start the server:
 
 ```shell
 set -a && source .env && set +a
@@ -190,7 +198,10 @@ curl http://127.0.0.1:3000/v1/health
 | `GET /v1/games` | All games, newest first, including those waiting for an opponent. `offset` skips games, and `limit` is 50 by default, 100 at most |
 | `GET /v1/games/{id}` | Players, options and, once the game has started, its board, turn, move count, captures, last move, phase and result |
 | `GET /v1/games/{id}/scoring` | Proposed scores, dead stones, acceptances and deadline. `409` outside the scoring phase |
-| `POST /v1/games/{id}/actions` | Placeholder, always answers `501` |
+| `GET /v1/me` | Address of the account the token acts for, and of the other one, its `opponent` |
+| `POST /v1/games` | Opens a game and returns its `id` |
+| `POST /v1/games/{id}/join` | Joins a game and returns the `address` of its contract |
+| `POST /v1/games/{id}/actions` | Plays, passes, or ends the game |
 
 `{id}` is the number of a game, or the address of its `Go` contract once it has started. An unknown game returns `404`.
 
@@ -199,7 +210,47 @@ curl http://127.0.0.1:3000/v1/health
 - `lastMove` is `null` before the first move, or if the node doesn't return the game's events
 - Everything in one answer is read at the same block, whose number is in `block`
 
-The server has no authentication yet: keep it on localhost. It refuses to start on Ethereum mainnet.
+### Play through the server
+
+`/v1/me` and every `POST` need the token of a player, which decides who acts. Reads don't. With `PLAYER_TOKEN` set in your shell, open a game as Black that anyone can join:
+
+```shell
+curl http://127.0.0.1:3000/v1/games \
+  -H "Authorization: Bearer $PLAYER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{ "color": "black" }'
+```
+
+`opponent` reserves the game for an address. `moveTimeLimit`, `komi` and `handicap` are 3 days, 7.5 points and 0 by default.
+
+An action is one of:
+
+```json
+{ "type": "play", "x": 3, "y": 3, "moveCount": 0 }
+{ "type": "pass", "moveCount": 1 }
+{ "type": "acceptScore", "moveCount": 2 }
+{ "type": "disputeScore", "moveCount": 2 }
+{ "type": "finalizeScore" }
+{ "type": "claimTimeout" }
+{ "type": "resign" }
+```
+
+`moveCount` is the last one you have read. If the game has moved on since, the server sends nothing and answers `409`.
+
+The server simulates each transaction, sends it, and answers once it is mined, with its hash and block. Errors have a `code` and a `message`:
+
+| Status | Codes |
+| --- | --- |
+| `400` | `InvalidBody`, `InvalidQuery` |
+| `401` | `Unauthorized`: the token is missing or wrong |
+| `404` | `NoSuchGame` |
+| `409` | `StaleMoveCount`, `GameNotStarted`, `NotInScoringPhase` when reading the score, or `TransactionReverted` if the game changed before the transaction was mined |
+| `422` | `InvalidOptions`, or the [error of the contract](docs/get-started.md#common-errors), such as `KoViolation` |
+| `502` | `TransactionRefused`: the account may lack ETH |
+| `503` | `NodeUnavailable` |
+| `504` | `TransactionUnconfirmed`: it may have been sent, so read the game before trying again |
+
+Keep the server on localhost: it has no encryption, and a token is enough to play for its account. It refuses to start on Ethereum mainnet.
 
 Run its tests, which start their own Anvil, with `cargo test`.
 
@@ -220,7 +271,7 @@ The browser calls `/api/v1/*` on the web app, which forwards to the server and a
 | Variable | Purpose |
 | --- | --- |
 | `SERVER_URL` | Address of the server, `http://127.0.0.1:3000` by default |
-| `PLAYER_TOKEN` | The player's API token. Never sent to the browser. The server doesn't check it yet |
+| `PLAYER_TOKEN` | The player's API token, the same as `PLAYER_TOKEN` in `server/.env`. Never sent to the browser |
 
 Anyone who can open the web app acts as the player, so it only listens on localhost.
 
