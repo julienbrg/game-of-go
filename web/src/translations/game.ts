@@ -44,6 +44,7 @@ export type GameTranslations = {
     ServerUnavailable: string
     TransactionFailed: string
     TransactionUnconfirmed: string
+    OpeningUnconfirmed: string
     Unknown: string
   }
 }
@@ -94,6 +95,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       TransactionFailed: 'The transaction failed. Try again.',
       TransactionUnconfirmed:
         'The move was sent but isn’t confirmed yet. Look at the board before trying again.',
+      OpeningUnconfirmed:
+        'The game was sent but isn’t confirmed yet. Try again in a moment to reach it.',
       Unknown: 'Something went wrong. Try again.',
     },
   },
@@ -140,6 +143,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       ServerUnavailable: '无法访问服务器。',
       TransactionFailed: '交易失败，请重试。',
       TransactionUnconfirmed: '这一手已发送但尚未确认。请先查看棋盘再重试。',
+      OpeningUnconfirmed: '开局请求已发送但尚未确认。请稍后重试以进入对局。',
       Unknown: '出了点问题，请重试。',
     },
   },
@@ -187,6 +191,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       ServerUnavailable: 'सर्वर उपलब्ध नहीं है।',
       TransactionFailed: 'लेनदेन विफल रहा। फिर से कोशिश करें।',
       TransactionUnconfirmed: 'चाल भेजी गई है, लेकिन अभी पुष्टि नहीं हुई। फिर से कोशिश करने से पहले बोर्ड देखें।',
+      OpeningUnconfirmed:
+        'खेल भेजा गया है, लेकिन अभी पुष्टि नहीं हुई। उस तक पहुँचने के लिए थोड़ी देर में फिर से कोशिश करें।',
       Unknown: 'कुछ गड़बड़ हो गई। फिर से कोशिश करें।',
     },
   },
@@ -236,6 +242,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       TransactionFailed: 'La transacción falló. Inténtalo de nuevo.',
       TransactionUnconfirmed:
         'La jugada se envió, pero aún no está confirmada. Mira el tablero antes de volver a intentarlo.',
+      OpeningUnconfirmed:
+        'La partida se envió, pero aún no está confirmada. Inténtalo de nuevo en un momento para acceder a ella.',
       Unknown: 'Algo salió mal. Inténtalo de nuevo.',
     },
   },
@@ -285,6 +293,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       TransactionFailed: 'La transaction a échoué. Réessayez.',
       TransactionUnconfirmed:
         'Le coup est envoyé mais pas encore confirmé. Regardez le plateau avant de réessayer.',
+      OpeningUnconfirmed:
+        'La partie est envoyée mais pas encore confirmée. Réessayez dans un instant pour y accéder.',
       Unknown: 'Un problème est survenu. Réessayez.',
     },
   },
@@ -331,6 +341,7 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       ServerUnavailable: 'لا يمكن الوصول إلى الخادم.',
       TransactionFailed: 'فشلت المعاملة. حاول مجددًا.',
       TransactionUnconfirmed: 'أُرسلت النقلة لكنها لم تُؤكَّد بعد. انظر إلى اللوحة قبل المحاولة مجددًا.',
+      OpeningUnconfirmed: 'أُرسلت اللعبة لكنها لم تُؤكَّد بعد. حاول مجددًا بعد لحظات للوصول إليها.',
       Unknown: 'حدث خطأ ما. حاول مجددًا.',
     },
   },
@@ -379,6 +390,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       TransactionFailed: 'লেনদেন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।',
       TransactionUnconfirmed:
         'চালটি পাঠানো হয়েছে, কিন্তু এখনো নিশ্চিত হয়নি। আবার চেষ্টা করার আগে বোর্ড দেখুন।',
+      OpeningUnconfirmed:
+        'খেলাটি পাঠানো হয়েছে, কিন্তু এখনো নিশ্চিত হয়নি। সেখানে যেতে একটু পরে আবার চেষ্টা করুন।',
       Unknown: 'কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।',
     },
   },
@@ -427,6 +440,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       TransactionFailed: 'Транзакция не удалась. Попробуйте ещё раз.',
       TransactionUnconfirmed:
         'Ход отправлен, но ещё не подтверждён. Посмотрите на доску, прежде чем пробовать снова.',
+      OpeningUnconfirmed:
+        'Партия отправлена, но ещё не подтверждена. Попробуйте ещё раз чуть позже, чтобы перейти к ней.',
       Unknown: 'Что-то пошло не так. Попробуйте ещё раз.',
     },
   },
@@ -476,6 +491,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       TransactionFailed: 'A transação falhou. Tente de novo.',
       TransactionUnconfirmed:
         'O lance foi enviado, mas ainda não foi confirmado. Olhe o tabuleiro antes de tentar de novo.',
+      OpeningUnconfirmed:
+        'A partida foi enviada, mas ainda não foi confirmada. Tente de novo em instantes para acessá-la.',
       Unknown: 'Algo deu errado. Tente de novo.',
     },
   },
@@ -524,6 +541,8 @@ export const gameTranslations: Record<Language, GameTranslations> = {
       TransactionFailed: 'ٹرانزیکشن ناکام ہو گئی۔ دوبارہ کوشش کریں۔',
       TransactionUnconfirmed:
         'چال بھیج دی گئی ہے مگر ابھی تصدیق نہیں ہوئی۔ دوبارہ کوشش سے پہلے بورڈ دیکھیں۔',
+      OpeningUnconfirmed:
+        'کھیل بھیج دیا گیا ہے مگر ابھی تصدیق نہیں ہوئی۔ اس تک پہنچنے کے لیے تھوڑی دیر میں دوبارہ کوشش کریں۔',
       Unknown: 'کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔',
     },
   },

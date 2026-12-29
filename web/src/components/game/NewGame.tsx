@@ -6,7 +6,7 @@ import { type FormEvent, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/hooks/useTranslation'
 import { brandColors } from '@/theme'
-import { type Color, errorCode, getMe, openGame } from '@/utils/api'
+import { ApiError, type Color, errorCode, getGames, getMe, openGame } from '@/utils/api'
 import { errorMessage } from './errorMessage'
 
 export function NewGame() {
@@ -17,6 +17,28 @@ export function NewGame() {
   const [failure, setFailure] = useState<string | null>(null)
   // State updates come too late to stop the second click of a double click
   const busy = useRef(false)
+  // Number of games before an opening that was sent but not confirmed in time
+  const unconfirmedFrom = useRef<number | null>(null)
+
+  const openOrFind = async () => {
+    const { address, opponent } = await getMe()
+    const { total, games } = await getGames()
+    const from = unconfirmedFrom.current
+    if (from !== null) {
+      // Opening again could leave the player with two games
+      const opened = games.find(game => game.id >= from && game.opener === address)
+      if (!opened) throw new ApiError('OpeningUnconfirmed')
+      return opened.id
+    }
+
+    try {
+      return (await openGame(color, opponent)).id
+    } catch (error) {
+      if (errorCode(error) !== 'TransactionUnconfirmed') throw error
+      unconfirmedFrom.current = total
+      throw new ApiError('OpeningUnconfirmed')
+    }
+  }
 
   const open = async (event: FormEvent) => {
     event.preventDefault()
@@ -25,9 +47,7 @@ export function NewGame() {
     setOpening(true)
     setFailure(null)
     try {
-      const { opponent } = await getMe()
-      const { id } = await openGame(color, opponent)
-      router.push(`/games/${id}`)
+      router.push(`/games/${await openOrFind()}`)
     } catch (error) {
       setFailure(errorCode(error))
       setOpening(false)

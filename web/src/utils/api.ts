@@ -34,6 +34,8 @@ export type Game = {
   state: GameState | null
 }
 
+export type GameSummary = Omit<Game, 'state'>
+
 export type Me = { address: string; opponent: string }
 
 export type Action =
@@ -76,6 +78,9 @@ export const getMe = () => request<Me>('/me')
 
 /** `ref` is the id of a game, or the address of a started one. */
 export const getGame = (ref: string) => request<Game>(`/games/${ref}`)
+
+/** The newest games first. */
+export const getGames = () => request<{ total: number; games: GameSummary[] }>('/games')
 
 export const openGame = (color: Color, opponent: string) =>
   request<{ id: number }>('/games', { color, opponent, komi: 7.5, handicap: 0 })
