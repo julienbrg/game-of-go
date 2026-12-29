@@ -1,7 +1,8 @@
 import { Metadata } from 'next'
+import { baseUrl } from '@/utils/baseUrl'
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://w3pk.w3hc.org'),
+  metadataBase: new URL(baseUrl()),
 
   title: 'Game of Go',
   description: 'Solidity implementation of the Game of Go',
