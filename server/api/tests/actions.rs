@@ -54,11 +54,10 @@ impl Setup {
         self.error(token, ACTIONS, action).await
     }
 
-    /// Mines a block `seconds` later.
+    /// Moves the clock without mining a block, as when nobody plays.
     async fn wait(&self, seconds: u64) {
         let provider = ProviderBuilder::new().connect_http(self.node.endpoint_url());
         provider.anvil_increase_time(seconds).await.unwrap();
-        provider.anvil_mine(Some(1), None).await.unwrap();
     }
 
     async fn game(&self) -> Value {
@@ -326,4 +325,17 @@ async fn refuses_an_invalid_action() {
             (400, "InvalidBody".to_owned())
         );
     }
+}
+
+#[tokio::test]
+async fn keeps_playing_after_other_transactions_of_the_account() {
+    let setup = Setup::new().await;
+    setup.start().await;
+    setup.act(PLAYER_TOKEN, at("pass", 0)).await;
+
+    // The factory can also be used with the same key outside the server.
+    deploy_factory(&setup.node).await;
+    setup.act(CLAUDE_TOKEN, play(3, 3, 1)).await;
+    setup.act(PLAYER_TOKEN, play(4, 4, 2)).await;
+    assert_eq!(setup.game().await["state"]["moveCount"], 3);
 }

@@ -4,6 +4,7 @@ use std::{future::Future, time::Duration};
 
 use alloy::{
     contract::{CallBuilder, CallDecoder, Error as CallError},
+    eips::BlockId,
     primitives::{Address, B256, U256},
     providers::Provider,
     rpc::types::TransactionReceipt,
@@ -254,13 +255,16 @@ async fn to_the_end<T: Send + 'static>(
 }
 
 /// Simulates a call, then sends it and waits until it is mined.
+///
+/// The simulation runs on the pending block, for its time: Anvil only mines when
+/// there is a transaction, so its latest block can be older than a deadline.
 async fn send<P: Provider, D: CallDecoder + Unpin>(
     call: CallBuilder<P, D>,
 ) -> Result<TransactionReceipt, ActionError> {
-    tokio::time::timeout(NODE_TIMEOUT, async { call.call().await })
-        .await
-        .map_err(|_| ChainError::NodeUnavailable)?
-        .map_err(|error| refusal(&error).unwrap_or(ChainError::NodeUnavailable.into()))?;
+    let call = call.block(BlockId::pending());
+    simulate(async { call.call().await }).await?;
+    let gas = simulate(async { call.estimate_gas().await }).await?;
+    let call = call.gas(gas);
 
     let receipt = tokio::time::timeout(RECEIPT_TIMEOUT, async {
         let pending = call.send().await.map_err(|error| match &error {
@@ -282,6 +286,13 @@ async fn send<P: Provider, D: CallDecoder + Unpin>(
     } else {
         Err(ActionError::Reverted)
     }
+}
+
+async fn simulate<T>(call: impl Future<Output = Result<T, CallError>>) -> Result<T, ActionError> {
+    tokio::time::timeout(NODE_TIMEOUT, call)
+        .await
+        .map_err(|_| ChainError::NodeUnavailable)?
+        .map_err(|error| refusal(&error).unwrap_or(ChainError::NodeUnavailable.into()))
 }
 
 /// Why the contracts refused a call, if they did. They only give a text for invalid options.

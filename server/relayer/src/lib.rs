@@ -60,7 +60,12 @@ impl Chain {
         let [first, second] = signers;
         let mut wallet = EthereumWallet::new(first);
         wallet.register_signer(second);
-        let provider = ProviderBuilder::new()
+        // The default fillers count nonces on their own. That count is wrong for good
+        // after a failure, or once an account is also used outside the server.
+        let provider = ProviderBuilder::default()
+            .with_gas_estimation()
+            .with_simple_nonce_management()
+            .fetch_chain_id()
             .wallet(wallet)
             .connect_http(rpc_url)
             .erased();
