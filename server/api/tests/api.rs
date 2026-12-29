@@ -1,62 +1,10 @@
 //! Runs the server binary against an Anvil node started by each test.
 
-use std::{
-    io::{BufRead, BufReader},
-    process::{Child, Command, Stdio},
-};
+mod common;
 
-use alloy::{
-    network::EthereumWallet,
-    node_bindings::{Anvil, AnvilInstance},
-    primitives::Address,
-    providers::ProviderBuilder,
-    signers::local::PrivateKeySigner,
-    transports::http::reqwest::{Client, Response},
-};
-use relayer::contracts::go_factory::GoFactory;
-use serde_json::{Value, json};
-
-struct Server {
-    process: Child,
-    url: String,
-}
-
-impl Server {
-    fn start(node: &AnvilInstance, factory: Address) -> Self {
-        let mut process = command(&node.endpoint(), node.chain_id(), factory)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(process.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let url = line
-            .trim()
-            .strip_prefix("listening on ")
-            .expect("the server should start")
-            .to_owned();
-
-        Self { process, url }
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
-}
-
-fn command(rpc_url: &str, chain_id: u64, factory: Address) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_api"));
-    command
-        .env("RPC_URL", rpc_url)
-        .env("CHAIN_ID", chain_id.to_string())
-        .env("FACTORY_ADDRESS", factory.to_string())
-        .env("LISTEN", "127.0.0.1:0");
-    command
-}
+use alloy::{node_bindings::Anvil, primitives::Address, transports::http::reqwest::Client};
+use common::{Server, body, command, deploy_factory};
+use serde_json::json;
 
 /// Expects the server to stop at startup, and returns what it printed.
 fn startup_error(rpc_url: &str, chain_id: u64, factory: Address) -> String {
@@ -65,28 +13,12 @@ fn startup_error(rpc_url: &str, chain_id: u64, factory: Address) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
-async fn deploy_factory(node: &AnvilInstance) -> Address {
-    let signer: PrivateKeySigner = node.keys()[0].clone().into();
-    let provider = ProviderBuilder::new()
-        .wallet(EthereumWallet::from(signer))
-        .connect_http(node.endpoint_url());
-    *GoFactory::deploy(provider).await.unwrap().address()
-}
-
-async fn body(response: Response) -> Value {
-    serde_json::from_str(&response.text().await.unwrap()).unwrap()
-}
-
 #[tokio::test]
 async fn health_reports_the_latest_block() {
     let node = Anvil::new().spawn();
     let server = Server::start(&node, deploy_factory(&node).await);
 
-    let response = Client::new()
-        .get(format!("{}/v1/health", server.url))
-        .send()
-        .await
-        .unwrap();
+    let response = server.get("/v1/health").await;
 
     assert_eq!(response.status(), 200);
     let health = body(response).await;
@@ -101,11 +33,7 @@ async fn health_fails_when_the_node_is_down() {
     let server = Server::start(&node, deploy_factory(&node).await);
     drop(node);
 
-    let response = Client::new()
-        .get(format!("{}/v1/health", server.url))
-        .send()
-        .await
-        .unwrap();
+    let response = server.get("/v1/health").await;
 
     assert_eq!(response.status(), 503);
     assert_eq!(body(response).await["error"]["code"], "NodeUnavailable");
