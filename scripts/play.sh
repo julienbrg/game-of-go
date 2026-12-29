@@ -30,6 +30,7 @@ fail() {
 }
 
 show_log() {
+  [ -s "$LOG_DIR/$1.log" ] || return 0
   echo "The end of .play/logs/$1.log:" >&2
   tail -n 20 "$LOG_DIR/$1.log" >&2 || true
 }
