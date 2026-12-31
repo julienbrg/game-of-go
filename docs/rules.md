@@ -2,11 +2,13 @@
 
 [Go](https://en.wikipedia.org/wiki/Go_(game)) is a game for two players, Black and White, who take turns placing stones to surround more of the board than the other. This page describes the rules that the [`Go` contract](../contracts/src/Go.sol) enforces. They are based on the [Tromp-Taylor rules](https://tromp.github.io/go.html), with some [differences](#differences-from-tromp-taylor).
 
-To play a game, see [Get started](get-started.md).
+To play a game, see [Play against Claude](play-against-claude.md), or [Get started](get-started.md) to use the contracts directly.
 
 ## Board and turns
 
 The board has 19 by 19 lines. Stones go on the 361 points where the lines cross, and stay there unless they are captured. In the contract, a point is `(x, y)`, from `(0, 0)` in the upper left corner to `(18, 18)` in the lower right.
+
+The web app names points the way Go players do: columns from A to T, without I, and rows from 1 at the bottom to 19 at the top. So `(3, 3)` is D16, and `(15, 3)` is Q16.
 
 Black moves first, unless there is a [handicap](#komi-and-handicap). On their turn, a player either places a stone on an empty point or passes.
 

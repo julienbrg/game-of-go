@@ -2,7 +2,7 @@
 
 This guide plays a short game between two accounts on your own machine. It uses [Foundry](https://getfoundry.sh/): `forge` builds and deploys the contracts, `anvil` runs a local [Ethereum](https://ethereum.org/) node, and `cast` sends the transactions.
 
-To play against Claude in the browser instead, [one command](../README.md#play-against-claude) starts everything.
+To play against Claude in the browser instead, [one command](play-against-claude.md) starts everything.
 
 The [rules](rules.md) are described separately.
 
@@ -17,7 +17,9 @@ forge build
 forge test
 ```
 
-If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive`.
+If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive`. If you cloned before the contracts moved to `contracts/`, run `git submodule sync && git submodule update --init`.
+
+`forge fmt` formats the contracts.
 
 ## Deploy the factory
 
@@ -38,7 +40,7 @@ export WHITE_KEY=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b786
 
 These keys are public. Never use them on a live network.
 
-Deploy `GoFactory`, which creates and lists all the games:
+Deploy `GoFactory`, which creates and lists all the games. It deploys the `Go` contract once, and each game is a [minimal proxy](https://eips.ethereum.org/EIPS/eip-1167) to it, created when the opponent joins:
 
 ```shell
 forge script script/Go.s.sol:DeployGoFactory --rpc-url $ETH_RPC_URL --broadcast \
@@ -68,13 +70,15 @@ cast send $FACTORY "openGame(address,bool,(uint256,uint256,uint256))" \
 | Komi | `15` | In half-points, here 7.5 points. From `0` to `100` |
 | Handicap | `0` | Black stones on the board at the start: `0`, or `2` to `9` |
 
-Games are numbered from 0, so this one is game 0. White joins it, which starts the game and Black's clock:
+Komi doesn't change by itself with a handicap: `1`, half a point, is usual.
+
+Games are numbered from 0, so this one is game 0. The `GameOpened` event has the id of each new game. White joins it, which starts the game and Black's clock:
 
 ```shell
 cast send $FACTORY "joinGame(uint256)" 0 --private-key $WHITE_KEY
 ```
 
-Until then, Black could have taken the game back with `withdrawGame(uint256)`.
+Until then, Black could have taken the game back with `withdrawGame(uint256)`. An open game doesn't expire, and your clock may start as soon as someone joins, even if you are away.
 
 Each game has its own `Go` contract. Its address is the last value returned by:
 
@@ -88,6 +92,17 @@ export GO=<GO_ADDRESS>
 ```
 
 From here on, the players only use this contract.
+
+### List games
+
+`GoFactory` has two calls:
+
+| Call | Returns |
+| --- | --- |
+| `getGames(offset, limit)` | All games: open, started or withdrawn |
+| `getGamesOf(player, offset, limit)` | The games a player opened or joined |
+
+A game opened for you is not in your list until you join it. To find it, look for `GameOpened` events with your address as the opponent.
 
 ## Play
 
@@ -171,7 +186,12 @@ They return `2`, `2` and `1`: the game is finished, White wins, by score. `black
 | `makeOffer(uint8)` | Either player | Any time before the end: `1` to cancel the game, `2` for a draw |
 | `acceptOffer(uint8)` | The other player | While the offer stands, with the same number |
 
-An offer lapses on the next move, pass or dispute, so make it after your own move rather than before it. `withdrawOffer()` takes it back.
+An offer lapses on the next move, pass or dispute, so make it after your own move rather than before it. `withdrawOffer()` takes it back. For example, in a game that isn't over, Black offers a draw and White accepts:
+
+```shell
+cast send $GO "makeOffer(uint8)" 2 --private-key $BLACK_KEY
+cast send $GO "acceptOffer(uint8)" 2 --private-key $WHITE_KEY
+```
 
 To try a timeout without waiting, join a new game and move Anvil's clock past the time limit:
 
@@ -197,10 +217,14 @@ cast rpc evm_mine
 | `NoSuchOffer` | There is no such offer to accept or withdraw |
 | `GameNotOpen` | The game has already been joined or withdrawn |
 | `ReservedForAnotherPlayer` | The game was opened for someone else |
+| `CannotPlayYourself` | You can't be your own opponent |
+| `NotTheOpener` | Only the player who opened the game can withdraw it |
+| `NoSuchGame` | There is no game with this number |
 
 ## Further reading
 
 - [Rules](rules.md)
 - [`Go.sol`](../contracts/src/Go.sol) and [`GoFactory.sol`](../contracts/src/GoFactory.sol), the contracts
-- [go-onchain](https://github.com/julienbrg/go-onchain), the web interface
+- [Play against Claude](play-against-claude.md), [Server](server.md) and [Web app](web-app.md), to play in the browser
+- [go-onchain](https://github.com/julienbrg/go-onchain), the interface of the live demo
 - [Foundry documentation](https://getfoundry.sh/)
