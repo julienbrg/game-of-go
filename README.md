@@ -14,6 +14,85 @@ cd game-of-go
 
 Then follow [Play against Claude](docs/play-against-claude.md).
 
+## Install
+
+With the repository cloned and the tools of the [quick start](#quick-start) installed, run each block from the root of the repository. Build the contracts first: the server needs their output.
+
+Contracts:
+
+```shell
+cd contracts
+forge build
+```
+
+Server:
+
+```shell
+cd server
+cargo build
+```
+
+Web app:
+
+```shell
+cd web
+pnpm install
+```
+
+## Test
+
+Contracts:
+
+```shell
+cd contracts
+forge test
+```
+
+Server, whose tests start their own Anvil node:
+
+```shell
+cd server
+cargo test
+```
+
+The web app has no tests yet, only checks:
+
+```shell
+cd web
+pnpm format:check
+pnpm lint
+pnpm build
+```
+
+## Run
+
+`./scripts/play.sh` runs everything at once. To run each part yourself, use one terminal for each, in this order.
+
+Contracts: start a local node with `anvil`, then deploy the factory from another terminal, with Anvil's first key, which is public:
+
+```shell
+cd contracts
+forge script script/Go.s.sol:DeployGoFactory --rpc-url http://127.0.0.1:8545 --broadcast \
+  --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+```
+
+Server: run `cp .env.example .env` in `server/`, set `FACTORY_ADDRESS`, `PLAYER_TOKEN` and `CLAUDE_TOKEN` in `.env` ([details](docs/server.md#start)), then:
+
+```shell
+cd server
+set -a && source .env && set +a
+cargo run
+```
+
+Web app: run `cp .env.example .env` in `web/`, set the same `PLAYER_TOKEN` in `.env` ([details](docs/web-app.md#start)), then:
+
+```shell
+cd web
+pnpm dev
+```
+
+Open http://localhost:3001.
+
 ## Documentation
 
 - [Play against Claude](docs/play-against-claude.md): start a local game in the browser
