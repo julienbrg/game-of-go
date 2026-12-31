@@ -310,6 +310,14 @@ Anyone who can open the web app acts as the player, so it only listens on localh
 
 [`/play-go`](.claude/skills/play-go/SKILL.md) works with the [server](#server) however you started it. It reads `CLAUDE_TOKEN` from the environment, then from `.play/claude.env`, which `scripts/play.sh` writes and deletes when it stops, then from `server/.env`. It doesn't use your token or either key.
 
-## Support
+## License
 
-Feel free to reach out: [Element](https://matrix.to/#/@julienbrg:matrix.org), [Farcaster](https://warpcast.com/julien-), [Telegram](https://t.me/julienbrg), [Twitter](https://twitter.com/julienbrg), [Discord](https://discordapp.com/users/julienbrg), or [LinkedIn](https://www.linkedin.com/in/julienberanger/).
+GPL-3.0
+
+## Contact
+
+**Julien Béranger** ([GitHub](https://github.com/julienbrg))
+
+- Element: [@julienbrg:matrix.org](https://matrix.to/#/@julienbrg:matrix.org)
+- Farcaster: [julien-](https://warpcast.com/julien-)
+- Telegram: [@julienbrg](https://t.me/julienbrg)
