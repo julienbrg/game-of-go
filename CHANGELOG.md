@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Docs, linked from the README: a guide to playing a full game on a local node, and the rules in detail
+- Guides to playing against Claude, the server and the web app, and a recap of the very first game, in `docs/`
 - Next.js web app in `web/`, from the genji template, on port 3001: it forwards `/api/v1/*` to the server with the player's token, which never reaches the browser, and its home page shows whether the server is reachable
 - Rust server in `server/`, with axum and alloy: `GET /v1/health`, contract bindings, and startup checks of the chain and the factory
 - Game reads on the server: `GET /v1/games`, `GET /v1/games/{id}` and `GET /v1/games/{id}/scoring`, where `{id}` is the number of a game or the address of its contract
@@ -20,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Shorten the README, whose guides and rules are now only in `docs/`
 - Move the Foundry project to `contracts/`. Existing clones need `git submodule sync && git submodule update --init`, and projects that install this repository as a dependency need to update their import paths
 
 ## [0.1.0] - 2026-12-27
