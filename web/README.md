@@ -2,7 +2,7 @@
 
 # Game of Go
 
-The web app of [Game of Go](../README.md#web-app), a [Next.js](https://nextjs.org/) app built from the [genji](https://github.com/w3hc/genji) template.
+The web app of [Game of Go](../README.md), a [Next.js](https://nextjs.org/) app built from the [genji](https://github.com/w3hc/genji) template. The [guide](../docs/web-app.md) covers its settings and how it works.
 
 ## Install
 
