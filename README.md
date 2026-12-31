@@ -2,9 +2,6 @@
 
 A complete, rules-enforcing implementation of the game of Go (19×19) in a single Solidity contract, with a factory to open, join and list games. Every rule is enforced onchain: legal move validation, captures, ko, end of game, dead-stone determination, and scoring.
 
-- Live demo: https://go-onchain.netlify.app/
-- UI repo: https://github.com/julienbrg/go-onchain
-
 ## Quick start
 
 Play a local game against Claude, with [Foundry](https://getfoundry.sh/), [Rust](https://rustup.rs/), [Node.js](https://nodejs.org/), [pnpm](https://pnpm.io/) and [Claude Code](https://code.claude.com/docs/en/overview) installed:
