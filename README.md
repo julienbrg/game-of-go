@@ -2,9 +2,6 @@
 
 A complete, rules-enforcing implementation of the game of Go (19×19) in a single Solidity contract, with a factory to open, join and list games. Every rule is enforced onchain: legal move validation, captures, ko, end of game, dead-stone determination, and scoring.
 
-- Live demo: https://go-onchain.netlify.app/
-- UI repo: https://github.com/julienbrg/go-onchain
-
 ## Quick start
 
 Play a local game against Claude, with [Foundry](https://getfoundry.sh/), [Rust](https://rustup.rs/), [Node.js](https://nodejs.org/), [pnpm](https://pnpm.io/) and [Claude Code](https://code.claude.com/docs/en/overview) installed:
@@ -16,6 +13,85 @@ cd game-of-go
 ```
 
 Then follow [Play against Claude](docs/play-against-claude.md).
+
+## Install
+
+With the repository cloned and the tools of the [quick start](#quick-start) installed, run each block from the root of the repository. Build the contracts first: the server needs their output.
+
+Contracts:
+
+```shell
+cd contracts
+forge build
+```
+
+Server:
+
+```shell
+cd server
+cargo build
+```
+
+Web app:
+
+```shell
+cd web
+pnpm install
+```
+
+## Test
+
+Contracts:
+
+```shell
+cd contracts
+forge test
+```
+
+Server, whose tests start their own Anvil node:
+
+```shell
+cd server
+cargo test
+```
+
+The web app has no tests yet, only checks:
+
+```shell
+cd web
+pnpm format:check
+pnpm lint
+pnpm build
+```
+
+## Run
+
+`./scripts/play.sh` runs everything at once. To run each part yourself, use one terminal for each, in this order.
+
+Contracts: start a local node with `anvil`, then deploy the factory from another terminal, with Anvil's first key, which is public:
+
+```shell
+cd contracts
+forge script script/Go.s.sol:DeployGoFactory --rpc-url http://127.0.0.1:8545 --broadcast \
+  --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+```
+
+Server: run `cp .env.example .env` in `server/`, set `FACTORY_ADDRESS`, `PLAYER_TOKEN` and `CLAUDE_TOKEN` in `.env` ([details](docs/server.md#start)), then:
+
+```shell
+cd server
+set -a && source .env && set +a
+cargo run
+```
+
+Web app: run `cp .env.example .env` in `web/`, set the same `PLAYER_TOKEN` in `.env` ([details](docs/web-app.md#start)), then:
+
+```shell
+cd web
+pnpm dev
+```
+
+Open http://localhost:3001.
 
 ## Documentation
 

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Install, Test and Run sections in the README, for the contracts, the server and the web app
+
+### Removed
+
+- Links to the live demo and its repository from the README
+
+## [0.2.0] - 2026-12-31
+
+### Added
+
 - Docs, linked from the README: a guide to playing a full game on a local node, and the rules in detail
 - Guides to playing against Claude, the server and the web app, and a recap of the very first game, in `docs/`
 - Next.js web app in `web/`, from the genji template, on port 3001: it forwards `/api/v1/*` to the server with the player's token, which never reaches the browser, and its home page shows whether the server is reachable
